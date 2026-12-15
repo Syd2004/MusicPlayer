@@ -1,0 +1,30 @@
+# Gradle / build output (any module)
+.gradle/
+build/
+.kotlin/
+.externalNativeBuild/
+.cxx/
+app/release/
+*.apk
+*.aab
+
+# IDE
+.idea/
+*.iml
+
+# Machine-specific
+local.properties
+.DS_Store
+captures/
+*.hprof
+
+# Signing: never commit
+*.jks
+*.keystore
+keystore.properties
+
+# Personal data
+app/src/test/java/com/veritas/musicplayer/testAudios/
+music-player-export-*.json
+music-player-manual-*.json
+diagnostics.log
