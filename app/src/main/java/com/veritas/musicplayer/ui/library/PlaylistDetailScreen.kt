@@ -1,13 +1,18 @@
 package com.veritas.musicplayer.ui.library
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -52,11 +57,16 @@ import com.veritas.musicplayer.playback.PlaybackActions
 import com.veritas.musicplayer.playback.QueuePosition
 import com.veritas.musicplayer.settings.SortField
 import com.veritas.musicplayer.settings.SortPreference
+import com.veritas.musicplayer.stats.StatsRepository
+import com.veritas.musicplayer.stats.formatListenTime
 import com.veritas.musicplayer.ui.components.SongInfoDialog
 import com.veritas.musicplayer.ui.components.SongListTile
 import com.veritas.musicplayer.ui.components.SortBottomSheet
+import com.veritas.musicplayer.ui.components.formatDuration
+import com.veritas.musicplayer.ui.components.verticalScrollbar
 import com.veritas.musicplayer.ui.playlists.PlaylistNameDialog
 import com.veritas.musicplayer.ui.playlists.songsLabel
+import com.veritas.musicplayer.ui.stats.Figure
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -73,6 +83,7 @@ fun PlaylistDetailScreen(
     playlistId: Long,
     playlistRepository: PlaylistRepository,
     libraryRepository: LibraryRepository,
+    statsRepository: StatsRepository,
     playbackActions: PlaybackActions,
     coverCache: CoverCache,
     onBack: () -> Unit,
@@ -94,6 +105,9 @@ fun PlaylistDetailScreen(
     }.collectAsStateWithLifecycle(initialValue = null)
     val d = loaded?.detail
     val entries = remember(d, sort) { d?.let { PlaylistLogic.sortEntries(it.entries, sort) }.orEmpty() }
+    val playlistTotals by remember(playlistId) {
+        statsRepository.playlistTotals(playlistId)
+    }.collectAsStateWithLifecycle(initialValue = null)
 
     // The playlist was deleted from elsewhere: leave once. Our own delete sets `leaving` first.
     var leaving by remember { mutableStateOf(false) }
@@ -143,13 +157,22 @@ fun PlaylistDetailScreen(
         )
         if (d == null) return@Column
 
-        LazyColumn(contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp), modifier = Modifier.fillMaxSize()) {
+        val listState = rememberLazyListState()
+        val totalDurationMs = remember(d) {
+            d.entries.filter { !it.isMissing }.sumOf { it.song.durationMs.coerceAtLeast(0L) }
+        }
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp),
+            modifier = Modifier.fillMaxSize().verticalScrollbar(listState, bottomPadding = bottomContentPadding + 16.dp),
+        ) {
             item(key = "header") {
                 DetailHeader(
                     artPath = d.entries.filter { !it.isMissing }.minByOrNull { it.position }?.song?.path,
                     title = d.name,
                     subtitle = buildString {
                         append(songsLabel(d.playableCount))
+                        if (d.playableCount > 0) append(" · ").append(formatDuration(totalDurationMs))
                         if (d.missingCount > 0) append(" · ${d.missingCount} missing")
                     },
                     coverCache = coverCache,
@@ -157,6 +180,16 @@ fun PlaylistDetailScreen(
                     onShuffle = { play(null, shuffle = true) },
                     playEnabled = d.playableCount > 0,
                 )
+                playlistTotals?.let { totals ->
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    ) {
+                        Figure("Total listen time", formatListenTime(totals.listenedMs))
+                        Figure("Plays", totals.plays.toString())
+                    }
+                }
             }
             if (entries.isEmpty()) {
                 item(key = "empty") {

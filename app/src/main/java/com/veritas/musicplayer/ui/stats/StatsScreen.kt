@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.veritas.musicplayer.ui.components.verticalScrollbar
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,6 +49,7 @@ import com.veritas.musicplayer.stats.StatsScope
 import com.veritas.musicplayer.stats.formatListenTime
 import com.veritas.musicplayer.stats.kind
 import com.veritas.musicplayer.stats.label
+import com.veritas.musicplayer.ui.components.CollageCoverThumbnail
 import com.veritas.musicplayer.ui.components.SongCoverThumbnail
 
 @Composable
@@ -68,9 +71,12 @@ fun StatsScreen(
         }
     }
 
-    LazyColumn(contentPadding = PaddingValues(
-        bottom = bottomContentPadding
-    ), modifier = Modifier.fillMaxSize()) {
+    val listState = rememberLazyListState()
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(bottom = bottomContentPadding),
+        modifier = Modifier.fillMaxSize().verticalScrollbar(listState, bottomPadding = bottomContentPadding),
+    ) {
 
         item {
             Spacer(modifier = Modifier.height(10.dp))
@@ -148,15 +154,31 @@ private fun StatRow.other(m: Metric) = if (m == Metric.Plays) formatListenTime(l
 
 @Composable
 private fun StatArt(row: StatRow, entity: StatsEntity, coverCache: CoverCache, modifier: Modifier) {
-    if (entity == StatsEntity.Songs && row.path != null) {
-        SongCoverThumbnail(songId = row.id, path = row.path, fallbackLabel = row.title,
-            coverCache = coverCache, modifier = modifier, cornerRadius = 8.dp)
-    } else {
-        Box(modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center) {
-            Text(row.title.take(1).uppercase(), color = MaterialTheme.colorScheme.onPrimaryContainer,
-                style = MaterialTheme.typography.titleLarge)
-        }
+    when (entity) {
+        StatsEntity.Songs -> SongCoverThumbnail(
+            songId = row.id,
+            path = row.path,
+            fallbackLabel = row.title,
+            coverCache = coverCache,
+            modifier = modifier,
+            cornerRadius = 8.dp,
+        )
+        StatsEntity.Artists -> CollageCoverThumbnail(
+            entityKey = "artist_${row.id}",
+            sampleSongs = row.sampleSongs,
+            fallbackLabel = row.title,
+            coverCache = coverCache,
+            modifier = modifier,
+            cornerRadius = 8.dp,
+        )
+        StatsEntity.Genres -> CollageCoverThumbnail(
+            entityKey = "genre_${row.id}",
+            sampleSongs = row.sampleSongs,
+            fallbackLabel = row.title,
+            coverCache = coverCache,
+            modifier = modifier,
+            cornerRadius = 8.dp,
+        )
     }
 }
 

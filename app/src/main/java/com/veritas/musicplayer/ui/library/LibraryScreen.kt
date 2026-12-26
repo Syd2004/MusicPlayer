@@ -24,7 +24,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.veritas.musicplayer.ui.components.verticalScrollbar
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -583,12 +586,14 @@ private fun SongsTabContent(
         return
     }
     if (viewMode == LibraryViewMode.GRID) {
+        val gridState = rememberLazyGridState()
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(columns),
             contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding + 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().verticalScrollbar(gridState, topPadding = 8.dp, bottomPadding = bottomPadding + 8.dp),
         ) {
             items(songs, key = { it.id }) { song ->
                 val order = selectionOrder(song.id)
@@ -613,9 +618,11 @@ private fun SongsTabContent(
             }
         }
     } else {
+        val listState = rememberLazyListState()
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 8.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().verticalScrollbar(listState, topPadding = 4.dp, bottomPadding = bottomPadding + 8.dp),
         ) {
             items(songs, key = { it.id }) { song ->
                 val order = selectionOrder(song.id)
@@ -659,12 +666,14 @@ private fun AlbumsTabContent(
         return
     }
     if (viewMode == LibraryViewMode.GRID) {
+        val gridState = rememberLazyGridState()
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(columns),
             contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding + 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().verticalScrollbar(gridState, topPadding = 8.dp, bottomPadding = bottomPadding + 8.dp),
         ) {
             items(albums, key = { it.id }) { album ->
                 val order = selectionOrder(album.id)
@@ -689,9 +698,11 @@ private fun AlbumsTabContent(
             }
         }
     } else {
+        val listState = rememberLazyListState()
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 8.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().verticalScrollbar(listState, topPadding = 4.dp, bottomPadding = bottomPadding + 8.dp),
         ) {
             items(albums, key = { it.id }) { album ->
                 val order = selectionOrder(album.id)
@@ -742,12 +753,14 @@ private fun EntitiesTabContent(
         return
     }
     if (viewMode == LibraryViewMode.GRID) {
+        val gridState = rememberLazyGridState()
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(columns),
             contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding + 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().verticalScrollbar(gridState, topPadding = 8.dp, bottomPadding = bottomPadding + 8.dp),
         ) {
             items(entities, key = { it.id }) { entity ->
                 val order = selectionOrder(entity.id)
@@ -772,9 +785,11 @@ private fun EntitiesTabContent(
             }
         }
     } else {
+        val listState = rememberLazyListState()
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 8.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().verticalScrollbar(listState, topPadding = 4.dp, bottomPadding = bottomPadding + 8.dp),
         ) {
             items(entities, key = { it.id }) { entity ->
                 val order = selectionOrder(entity.id)
@@ -852,12 +867,14 @@ private fun FoldersTabContent(
         }
 
         if (viewMode == LibraryViewMode.GRID && contents.songs.isEmpty()) {
+            val gridState = rememberLazyGridState()
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Fixed(columns),
                 contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding + 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().verticalScrollbar(gridState, topPadding = 8.dp, bottomPadding = bottomPadding + 8.dp),
             ) {
                 items(contents.subfolders, key = { it.path }) { folder ->
                     MediaGridCard(
@@ -887,9 +904,11 @@ private fun FoldersTabContent(
                 }
             }
         } else {
+            val listState = rememberLazyListState()
             LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 8.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().verticalScrollbar(listState, topPadding = 4.dp, bottomPadding = bottomPadding + 8.dp),
             ) {
                 items(contents.subfolders, key = { it.path }) { folder ->
                     EntityListRow(

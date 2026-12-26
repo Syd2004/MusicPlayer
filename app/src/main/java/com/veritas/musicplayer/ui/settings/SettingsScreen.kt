@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import com.veritas.musicplayer.ui.components.verticalScrollbar
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -179,9 +181,11 @@ fun SettingsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(title = { Text("Settings") })
 
+        val listState = rememberLazyListState()
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().verticalScrollbar(listState, bottomPadding = bottomContentPadding + 16.dp),
         ) {
             item { SettingsGroupHeader("Library") }
             item {
@@ -490,9 +494,11 @@ fun ScanFoldersScreen(
             },
         )
 
+        val listState = rememberLazyListState()
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(bottom = 24.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().verticalScrollbar(listState, bottomPadding = 24.dp),
         ) {
             item {
                 Row(
@@ -741,9 +747,11 @@ fun FilesWithIssuesScreen(
                 )
             }
         } else {
+            val listState = rememberLazyListState()
             LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(bottom = 24.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().verticalScrollbar(listState, bottomPadding = 24.dp),
             ) {
                 if (unreadable.isNotEmpty()) {
                     item { SettingsGroupHeader("Unreadable (${unreadable.size})") }
@@ -838,9 +846,11 @@ fun DiagnosticsScreen(
                 )
             }
         } else {
+            val listState = rememberLazyListState()
             LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(bottom = 24.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().verticalScrollbar(listState, bottomPadding = 24.dp),
             ) {
                 items(filtered) { event ->
                     DiagnosticEventRow(event)

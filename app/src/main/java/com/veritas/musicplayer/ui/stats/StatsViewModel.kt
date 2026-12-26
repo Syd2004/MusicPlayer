@@ -21,6 +21,7 @@ enum class StatsEntity { Songs, Artists, Genres }
 data class StatRow(
     val id: Long, val title: String, val subtitle: String?, val path: String?,
     val listenedMs: Long, val plays: Long,
+    val sampleSongs: List<Pair<Long, String>> = emptyList(),
 )
 
 data class StatsUiState(
@@ -44,9 +45,9 @@ class StatsViewModel(
                     StatRow(it.songId, it.title ?: "Unknown", it.artistRaw?.takeIf { a -> a.isNotBlank() },
                         it.path, it.listenedMs, it.plays) } }
                 StatsEntity.Artists -> repo.topArtists(r, m).map { l -> l.map {
-                    StatRow(it.id, it.name, null, null, it.listenedMs, it.plays) } }
+                    StatRow(it.id, it.name, null, null, it.listenedMs, it.plays, it.sampleSongs) } }
                 StatsEntity.Genres -> repo.topGenres(r, m).map { l -> l.map {
-                    StatRow(it.id, it.name, null, null, it.listenedMs, it.plays) } }
+                    StatRow(it.id, it.name, null, null, it.listenedMs, it.plays, it.sampleSongs) } }
             }
         }
 

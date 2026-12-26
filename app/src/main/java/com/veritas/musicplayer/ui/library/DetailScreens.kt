@@ -18,6 +18,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.veritas.musicplayer.ui.components.formatDuration
+import com.veritas.musicplayer.ui.components.verticalScrollbar
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -134,9 +137,12 @@ fun AlbumDetailScreen(
             onEditTagsSelected = onEditTags,
         )
 
+        val listState = rememberLazyListState()
+        val totalDurationMs = remember(songs) { songs.sumOf { it.durationMs.coerceAtLeast(0L) } }
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().verticalScrollbar(listState, bottomPadding = bottomContentPadding + 16.dp),
         ) {
             item {
                 DetailHeader(
@@ -146,6 +152,7 @@ fun AlbumDetailScreen(
                         album?.albumArtist?.let { append(it).append(" · ") }
                         val count = album?.songCount ?: songs.size
                         append(if (count == 1) "1 song" else "$count songs")
+                        if (songs.isNotEmpty()) append(" · ").append(formatDuration(totalDurationMs))
                     },
                     coverCache = coverCache,
                     onPlay = {
@@ -281,16 +288,22 @@ fun ArtistDetailScreen(
             onEditTagsSelected = onEditTags,
         )
 
+        val listState = rememberLazyListState()
+        val totalDurationMs = remember(songs) { songs.sumOf { it.durationMs.coerceAtLeast(0L) } }
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().verticalScrollbar(listState, bottomPadding = bottomContentPadding + 16.dp),
         ) {
             item {
                 val count = artist?.songCount ?: songs.size
                 DetailHeader(
                     artPath = artist?.sampleSongs?.firstOrNull()?.second ?: songs.firstOrNull()?.path,
                     title = artist?.name ?: "",
-                    subtitle = if (count == 1) "1 song" else "$count songs",
+                    subtitle = buildString {
+                        append(if (count == 1) "1 song" else "$count songs")
+                        if (songs.isNotEmpty()) append(" · ").append(formatDuration(totalDurationMs))
+                    },
                     coverCache = coverCache,
                     onPlay = {
                         val ids = songs.map { it.id }
@@ -482,16 +495,22 @@ fun GenreDetailScreen(
             onEditTagsSelected = onEditTags,
         )
 
+        val listState = rememberLazyListState()
+        val totalDurationMs = remember(songs) { songs.sumOf { it.durationMs.coerceAtLeast(0L) } }
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().verticalScrollbar(listState, bottomPadding = bottomContentPadding + 16.dp),
         ) {
             item {
                 val count = genre?.songCount ?: songs.size
                 DetailHeader(
                     artPath = genre?.sampleSongs?.firstOrNull()?.second ?: songs.firstOrNull()?.path,
                     title = genre?.name ?: "",
-                    subtitle = if (count == 1) "1 song" else "$count songs",
+                    subtitle = buildString {
+                        append(if (count == 1) "1 song" else "$count songs")
+                        if (songs.isNotEmpty()) append(" · ").append(formatDuration(totalDurationMs))
+                    },
                     coverCache = coverCache,
                     onPlay = {
                         val ids = songs.map { it.id }

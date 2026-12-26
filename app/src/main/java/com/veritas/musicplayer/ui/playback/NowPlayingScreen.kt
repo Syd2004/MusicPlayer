@@ -150,16 +150,28 @@ fun NowPlayingScreen(
                         contentDescription = "Collapse Now Playing",
                     )
                 }
-                Text(
-                    text = "Playing from ${state.playingFromLabel}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .padding(horizontal = 8.dp),
-                )
+                ) {
+                    Text(
+                        text = "Playing from ${state.playingFromLabel}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (state.queue.isNotEmpty()) {
+                        val queuePos = (state.currentIndex + 1).coerceIn(1, state.queue.size)
+                        Text(
+                            text = "$queuePos/${state.queue.size}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 Box {
                     IconButton(
                         onClick = { showMenu = true },

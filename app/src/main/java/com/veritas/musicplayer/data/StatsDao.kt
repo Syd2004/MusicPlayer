@@ -24,6 +24,13 @@ interface StatsDao {
     fun totals(from: Int, to: Int): Flow<TotalsRow>
 
     @Query("""
+        SELECT COALESCE(SUM(listened_ms), 0) AS listenedMs, COALESCE(SUM(is_play), 0) AS plays
+        FROM listen
+        WHERE song_id IN (SELECT song_id FROM playlist_item WHERE playlist_id = :playlistId)
+    """)
+    fun playlistTotals(playlistId: Long): Flow<TotalsRow>
+
+    @Query("""
         SELECT * FROM (
             SELECT s.id AS songId, s.title AS title, s.path AS path, s.artist_raw AS artistRaw, s.sort_key AS sortKey,
                    SUM(l.listened_ms) AS listenedMs, SUM(l.is_play) AS plays

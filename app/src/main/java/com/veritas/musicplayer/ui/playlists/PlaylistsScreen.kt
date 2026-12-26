@@ -13,7 +13,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.veritas.musicplayer.ui.components.verticalScrollbar
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
@@ -93,33 +96,41 @@ fun PlaylistsScreen(
                     Button(onClick = { showNew = true }) { Text("New playlist") }
                 }
             }
-            settings.libraryViewMode == LibraryViewMode.GRID -> LazyVerticalGrid(
-                columns = GridCells.Fixed(settings.gridColumnCount),
-                contentPadding = PaddingValues(8.dp, 8.dp, 8.dp, bottomContentPadding + 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(list, key = { it.id }) { p ->
-                    MediaGridCard(
-                        title = p.name, subtitle = playlistSubtitle(p),
-                        selected = false, selectionOrder = null,
-                        onClick = { onOpenPlaylist(p.id) }, onLongClick = {},
-                        cover = { PlaylistCover(p, coverCache, Modifier.fillMaxSize(), 10.dp) },
-                    )
+            settings.libraryViewMode == LibraryViewMode.GRID -> {
+                val gridState = rememberLazyGridState()
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(settings.gridColumnCount),
+                    contentPadding = PaddingValues(8.dp, 8.dp, 8.dp, bottomContentPadding + 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxSize().verticalScrollbar(gridState, topPadding = 8.dp, bottomPadding = bottomContentPadding + 8.dp),
+                ) {
+                    items(list, key = { it.id }) { p ->
+                        MediaGridCard(
+                            title = p.name, subtitle = playlistSubtitle(p),
+                            selected = false, selectionOrder = null,
+                            onClick = { onOpenPlaylist(p.id) }, onLongClick = {},
+                            cover = { PlaylistCover(p, coverCache, Modifier.fillMaxSize(), 10.dp) },
+                        )
+                    }
                 }
             }
-            else -> LazyColumn(
-                contentPadding = PaddingValues(top = 4.dp, bottom = bottomContentPadding + 8.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(list, key = { it.id }) { p ->
-                    EntityListRow(
-                        title = p.name, subtitle = playlistSubtitle(p),
-                        selected = false, selectionOrder = null,
-                        onClick = { onOpenPlaylist(p.id) }, onLongClick = {},
-                        cover = { PlaylistCover(p, coverCache, Modifier.size(48.dp), 8.dp) },
-                    )
+            else -> {
+                val listState = rememberLazyListState()
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(top = 4.dp, bottom = bottomContentPadding + 8.dp),
+                    modifier = Modifier.fillMaxSize().verticalScrollbar(listState, topPadding = 4.dp, bottomPadding = bottomContentPadding + 8.dp),
+                ) {
+                    items(list, key = { it.id }) { p ->
+                        EntityListRow(
+                            title = p.name, subtitle = playlistSubtitle(p),
+                            selected = false, selectionOrder = null,
+                            onClick = { onOpenPlaylist(p.id) }, onLongClick = {},
+                            cover = { PlaylistCover(p, coverCache, Modifier.size(48.dp), 8.dp) },
+                        )
+                    }
                 }
             }
         }

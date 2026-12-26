@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import com.veritas.musicplayer.ui.components.verticalScrollbar
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -66,8 +67,14 @@ fun QueueScreen(
 ) {
     Scaffold(
         topBar = {
+            val queueTitle = if (state.queue.isNotEmpty()) {
+                val pos = (state.currentIndex + 1).coerceIn(1, state.queue.size)
+                "Queue ($pos/${state.queue.size})"
+            } else {
+                "Queue (0)"
+            }
             TopAppBar(
-                title = { Text("Queue (${state.queue.size})") },
+                title = { Text(queueTitle) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -125,7 +132,8 @@ fun QueueScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .windowInsetsPadding(WindowInsets.navigationBars),
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .verticalScrollbar(listState),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 itemsIndexed(

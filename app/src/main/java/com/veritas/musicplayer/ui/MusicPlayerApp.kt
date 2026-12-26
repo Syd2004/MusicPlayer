@@ -126,7 +126,13 @@ fun MusicPlayerApp(container: AppContainer) {
 
     val exporter by lazy { Exporter(container.database) }
     val scheduledExporter by lazy { ScheduledExporter(exporter, container.settingsStore, container.diagnosticsLog) }
-    val statsRepository: StatsRepository by lazy { RoomStatsRepository(container.database.statsDao()) }
+    val statsRepository: StatsRepository by lazy {
+        RoomStatsRepository(
+            dao = container.database.statsDao(),
+            artistDao = container.database.artistDao(),
+            genreDao = container.database.genreDao(),
+        )
+    }
     val soundRepository = SoundRepository(container.settingsStore, container.database.eqPresetDao())
     val sleepState by container.sleepTimerHub.state.collectAsStateWithLifecycle()
     var addToPlaylistSongIds by remember { mutableStateOf<List<Long>?>(null) }
@@ -458,6 +464,7 @@ fun MusicPlayerApp(container: AppContainer) {
                         playlistId = currentRoute.playlistId,
                         playlistRepository = container.playlistRepository,
                         libraryRepository = container.libraryRepository,
+                        statsRepository = statsRepository,
                         playbackActions = container.playbackActions,
                         coverCache = container.coverCache,
                         onBack = { backStack.removeAt(backStack.lastIndex) },

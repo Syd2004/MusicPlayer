@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import com.veritas.musicplayer.ui.components.verticalScrollbar
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -165,8 +167,9 @@ private fun EditorBody(
     val form = state.form ?: return
     val errors = form.errors()
 
+    val scrollState = rememberScrollState()
     Column(
-        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().imePadding().verticalScrollbar(scrollState).verticalScroll(scrollState).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         state.message?.let { msg ->
@@ -349,7 +352,12 @@ private fun ResultsList(rows: List<ResultRow>, onDone: () -> Unit) {
             modifier = Modifier.padding(16.dp),
             style = MaterialTheme.typography.titleMedium,
         )
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp)) {
+        val listState = rememberLazyListState()
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).verticalScrollbar(listState),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+        ) {
             items(rows) { row ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(
