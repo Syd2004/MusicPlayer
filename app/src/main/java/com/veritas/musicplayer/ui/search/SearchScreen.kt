@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.veritas.musicplayer.library.CoverCache
 import com.veritas.musicplayer.library.LibraryRepository
-import com.veritas.musicplayer.library.SearchResults
 import com.veritas.musicplayer.library.SongDetail
 import com.veritas.musicplayer.playback.PlaybackActions
 import com.veritas.musicplayer.playback.QueuePosition
@@ -76,8 +75,9 @@ fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
     var songInfoDetail by remember { mutableStateOf<SongDetail?>(null) }
 
-    val results by remember(query) { libraryRepository.search(query) }
-        .collectAsStateWithLifecycle(initialValue = SearchResults(query))
+    val rawResults by remember(query) { libraryRepository.search(query) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val results = rawResults?.takeIf { it.query == query }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
@@ -124,6 +124,8 @@ fun SearchScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        } else if (results == null) {
+            Box(modifier = Modifier.fillMaxSize())
         } else if (results.isEmpty) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(

@@ -39,7 +39,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -121,12 +120,9 @@ fun QueueScreen(
                 )
             }
         } else {
-            val listState = rememberLazyListState()
-            LaunchedEffect(state.currentIndex, state.queue.size) {
-                if (state.currentIndex in state.queue.indices) {
-                    listState.animateScrollToItem(state.currentIndex)
-                }
-            }
+            val listState = rememberLazyListState(
+                initialFirstVisibleItemIndex = state.currentIndex.coerceAtLeast(0),
+            )
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -138,7 +134,7 @@ fun QueueScreen(
             ) {
                 itemsIndexed(
                     items = state.queue,
-                    key = { idx, item -> "${idx}_${item.songId}" },
+                    key = { idx, item -> item.entryId.ifEmpty { "${idx}_${item.songId}" } },
                 ) { index, item ->
                     if (index == state.currentIndex + 1) {
                         Text(

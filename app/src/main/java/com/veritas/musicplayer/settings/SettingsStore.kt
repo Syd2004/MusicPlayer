@@ -113,6 +113,20 @@ class SettingsStore(
         }
     }
 
+    fun playlistSort(playlistId: Long): Flow<SortPreference> =
+        dataStore.data.map { prefs ->
+            parseSortPreference(
+                prefs[Keys.playlistSortKey(playlistId)],
+                SortPreference(SortField.PLAYLIST_ORDER, ascending = true),
+            )
+        }
+
+    suspend fun updatePlaylistSort(playlistId: Long, preference: SortPreference) {
+        dataStore.edit { prefs ->
+            prefs[Keys.playlistSortKey(playlistId)] = "${preference.field.name}:${preference.ascending}"
+        }
+    }
+
     suspend fun updateFirstRunCompleted(completed: Boolean) {
         dataStore.edit { prefs ->
             prefs[Keys.FIRST_RUN_COMPLETED] = completed
@@ -205,5 +219,8 @@ class SettingsStore(
 
         fun tabSortKey(tab: SortTab): Preferences.Key<String> =
             stringPreferencesKey("sort_tab_${tab.name.lowercase()}")
+
+        fun playlistSortKey(playlistId: Long): Preferences.Key<String> =
+            stringPreferencesKey("playlist_sort_$playlistId")
     }
 }

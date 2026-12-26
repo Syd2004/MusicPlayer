@@ -38,7 +38,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,15 +45,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.veritas.musicplayer.library.CoverCache
 import com.veritas.musicplayer.library.LibraryRepository
 import com.veritas.musicplayer.library.SongDetail
-import com.veritas.musicplayer.library.playlist.PlaylistDetail
 import com.veritas.musicplayer.library.playlist.PlaylistEntryRow
 import com.veritas.musicplayer.library.playlist.PlaylistLogic
 import com.veritas.musicplayer.library.playlist.PlaylistRepository
 import com.veritas.musicplayer.playback.PlaybackActions
 import com.veritas.musicplayer.playback.QueuePosition
+import com.veritas.musicplayer.settings.SettingsStore
 import com.veritas.musicplayer.settings.SortField
 import com.veritas.musicplayer.settings.SortPreference
 import com.veritas.musicplayer.stats.StatsRepository
@@ -67,10 +67,7 @@ import com.veritas.musicplayer.ui.components.verticalScrollbar
 import com.veritas.musicplayer.ui.playlists.PlaylistNameDialog
 import com.veritas.musicplayer.ui.playlists.songsLabel
 import com.veritas.musicplayer.ui.stats.Figure
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-
-private data class Loaded(val detail: PlaylistDetail?)
 
 private val PAGE_SORT_FIELDS = listOf(
     SortField.PLAYLIST_ORDER, SortField.ORDER_ADDED, SortField.TITLE, SortField.ARTIST,
@@ -84,6 +81,7 @@ fun PlaylistDetailScreen(
     playlistRepository: PlaylistRepository,
     libraryRepository: LibraryRepository,
     statsRepository: StatsRepository,
+    settingsStore: SettingsStore,
     playbackActions: PlaybackActions,
     coverCache: CoverCache,
     onBack: () -> Unit,
@@ -95,19 +93,18 @@ fun PlaylistDetailScreen(
     bottomContentPadding: Dp,
 ) {
     val scope = rememberCoroutineScope()
-    var sortField by rememberSaveable { mutableStateOf(SortField.PLAYLIST_ORDER) }
-    var ascending by rememberSaveable { mutableStateOf(true) }
-    val sort = SortPreference(sortField, ascending)
-    val reorderable = sortField == SortField.PLAYLIST_ORDER && ascending
-
-    val loaded by remember(playlistId) {
-        playlistRepository.playlist(playlistId, SortPreference(SortField.PLAYLIST_ORDER, true)).map(::Loaded)
-    }.collectAsStateWithLifecycle(initialValue = null)
+    val vm: PlaylistDetailViewModel = viewModel(
+        key = "playlist-$playlistId",
+        factory = remember(playlistId, playlistRepository, statsRepository, settingsStore) {
+            PlaylistDetailViewModel.factory(playlistId, playlistRepository, statsRepository, settingsStore)
+        },
+    )
+    val loaded by vm.uiState.collectAsStateWithLifecycle()
+    val sort = loaded?.sort ?: SortPreference(SortField.PLAYLIST_ORDER, ascending = true)
+    val reorderable = sort.field == SortField.PLAYLIST_ORDER && sort.ascending
     val d = loaded?.detail
     val entries = remember(d, sort) { d?.let { PlaylistLogic.sortEntries(it.entries, sort) }.orEmpty() }
-    val playlistTotals by remember(playlistId) {
-        statsRepository.playlistTotals(playlistId)
-    }.collectAsStateWithLifecycle(initialValue = null)
+    val playlistTotals = loaded?.totals
 
     // The playlist was deleted from elsewhere: leave once. Our own delete sets `leaving` first.
     var leaving by remember { mutableStateOf(false) }
@@ -237,7 +234,7 @@ fun PlaylistDetailScreen(
     if (showSort) {
         SortBottomSheet(
             fields = PAGE_SORT_FIELDS, current = sort,
-            onSelect = { sortField = it.field; ascending = it.ascending },
+            onSelect = { vm.setSort(it) },
             onDismiss = { showSort = false },
         )
     }

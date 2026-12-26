@@ -55,4 +55,38 @@ class QueueLogicTest {
         assertEquals(30L, shuffled.first())
         assertEquals(setOf(10L, 20L, 30L, 40L), shuffled.toSet())
     }
+
+    @Test
+    fun restoreUnshuffledOrderAppendsSongsAddedWhileShuffled() {
+        val originalOrder = listOf(1L, 2L, 3L)
+        val shuffledWithAdded = listOf(2L, 99L, 3L, 1L, 100L)
+        assertEquals(
+            listOf(1L, 2L, 3L, 99L, 100L),
+            QueueLogic.restoreUnshuffledOrder(shuffledWithAdded, originalOrder) { it },
+        )
+
+        val shuffledWithRemovalAndAdded = listOf(3L, 42L, 1L)
+        assertEquals(
+            listOf(1L, 3L, 42L),
+            QueueLogic.restoreUnshuffledOrder(shuffledWithRemovalAndAdded, originalOrder) { it },
+        )
+    }
+
+    @Test
+    fun restoreUnshuffledOrderPreservesDuplicateSongsByEntryId() {
+        data class Entry(val entryId: String, val songId: Long)
+
+        val e1 = Entry("a", 10L)
+        val e2 = Entry("b", 20L)
+        val e3 = Entry("c", 10L) // duplicate songId with different entryId
+        val added = Entry("d", 10L)
+
+        val originalKeys = listOf("a", "b", "c")
+        val shuffled = listOf(e3, added, e2, e1)
+
+        assertEquals(
+            listOf(e1, e2, e3, added),
+            QueueLogic.restoreUnshuffledOrder(shuffled, originalKeys) { it.entryId },
+        )
+    }
 }

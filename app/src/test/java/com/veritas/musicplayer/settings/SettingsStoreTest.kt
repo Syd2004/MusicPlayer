@@ -80,4 +80,28 @@ class SettingsStoreTest {
         assertEquals(1500, updated.sound.crossfadeMs)
         assertTrue(updated.firstRunCompleted)
     }
+
+    @Test
+    fun playlistSortDefaultsAndPersistsPerPlaylist() = runTest {
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { File(tempFolder.root, "test_playlist_sort.preferences_pb") },
+        )
+        val store = SettingsStore(dataStore)
+
+        assertEquals(
+            SortPreference(SortField.PLAYLIST_ORDER, ascending = true),
+            store.playlistSort(1L).first(),
+        )
+
+        store.updatePlaylistSort(1L, SortPreference(SortField.TITLE, ascending = false))
+        assertEquals(
+            SortPreference(SortField.TITLE, ascending = false),
+            store.playlistSort(1L).first(),
+        )
+        assertEquals(
+            SortPreference(SortField.PLAYLIST_ORDER, ascending = true),
+            store.playlistSort(2L).first(),
+        )
+    }
 }

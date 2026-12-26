@@ -90,6 +90,7 @@ fun NowPlayingScreen(
     onCycleRepeat: () -> Unit,
     onSetSpeed: (Float) -> Unit,
     onShowMessage: (String) -> Unit,
+    onAddToPlaylist: () -> Unit = {},
     onEditTags: () -> Unit = {},
     sleepState: SleepTimerState,
     onSetSleepTimer: (SleepTimer) -> Unit,
@@ -195,14 +196,14 @@ fun NowPlayingScreen(
                                 },
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text("Add to playlist") },
-                            onClick = {
-                                showMenu = false
-                                onShowMessage("Playlists arrive in Milestone M9")
-                            },
-                        )
                         if (state.currentSongId != null) {
+                            DropdownMenuItem(
+                                text = { Text("Add to playlist") },
+                                onClick = {
+                                    showMenu = false
+                                    onAddToPlaylist()
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Edit tags") },
                                 onClick = {

@@ -24,15 +24,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 class PlaybackController(
     private val context: Context,
@@ -52,12 +56,18 @@ class PlaybackController(
     private val _state = MutableStateFlow(PlaybackUiState())
     override val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
+    override val currentSongId: Flow<Long?> =
+        _state.map { it.currentSongId }.distinctUntilChanged()
+
+    override val hasLoadedQueue: Flow<Boolean> =
+        _state.map { it.hasLoadedQueue }.distinctUntilChanged()
+
     private val _events = MutableSharedFlow<PlaybackEvent>(extraBufferCapacity = 16)
     override val events: SharedFlow<PlaybackEvent> = _events.asSharedFlow()
 
     private var playingFromLabel: String = "Queue"
     private var shuffleEnabled: Boolean = false
-    private var unshuffledSongIds: List<Long> = emptyList()
+    private var unshuffledEntryIds: List<String> = emptyList()
     private var positionPollJob: Job? = null
     private var persistJob: Job? = null
     private var restoreAttempted = false
@@ -208,10 +218,8 @@ class PlaybackController(
             return
         }
         val orderedIds = if (shuffle) {
-            unshuffledSongIds = songIds
             QueueLogic.shuffleKeepingCurrent(songIds, startIndex)
         } else {
-            unshuffledSongIds = emptyList()
             songIds
         }
         val playIndex = if (shuffle) 0 else QueueLogic.clampIndex(startIndex, orderedIds.size)
@@ -224,6 +232,20 @@ class PlaybackController(
             )
         }
         if (mediaItems.isEmpty()) return
+
+        unshuffledEntryIds = if (shuffle) {
+            val originalEntryIds = songIds.map { UUID.randomUUID().toString() }
+            // Keep unshuffled order aligned with the generated mediaItems by mapping each occurrence
+            val queuesBySongId = mutableMapOf<Long, ArrayDeque<MediaItem>>()
+            mediaItems.forEach { item ->
+                queuesBySongId.getOrPut(itemSongId(item)) { ArrayDeque() }.addLast(item)
+            }
+            songIds.mapIndexed { idx, id ->
+                queuesBySongId[id]?.removeFirstOrNull()?.let(::itemEntryId) ?: originalEntryIds[idx]
+            }
+        } else {
+            emptyList()
+        }
 
         playingFromLabel = sourceLabel
         shuffleEnabled = shuffle
@@ -361,19 +383,22 @@ class PlaybackController(
                 val currentIdx = controller.currentMediaItemIndex.coerceIn(0, count - 1)
                 val currentItems = List(count) { idx -> controller.getMediaItemAt(idx) }
                 val currentItem = currentItems[currentIdx]
-                val currentSongId = itemSongId(currentItem)
+                val currentEntryId = itemEntryId(currentItem)
 
                 if (nextShuffle) {
-                    unshuffledSongIds = currentItems.map { itemSongId(it) }
+                    unshuffledEntryIds = currentItems.map { itemEntryId(it) }
                     val rest = currentItems.filterIndexed { idx, _ -> idx != currentIdx }.shuffled()
                     if (currentIdx > 0) {
                         controller.replaceMediaItems(0, currentIdx, emptyList())
                     }
                     controller.replaceMediaItems(1, controller.mediaItemCount, rest)
-                } else if (unshuffledSongIds.isNotEmpty()) {
-                    val itemsById = currentItems.associateBy { itemSongId(it) }
-                    val restored = unshuffledSongIds.mapNotNull { itemsById[it] }
-                    val targetIdx = restored.indexOfFirst { itemSongId(it) == currentSongId }
+                } else if (unshuffledEntryIds.isNotEmpty()) {
+                    val restored = QueueLogic.restoreUnshuffledOrder(
+                        currentItems = currentItems,
+                        unshuffledKeys = unshuffledEntryIds,
+                        keyOf = ::itemEntryId,
+                    )
+                    val targetIdx = restored.indexOfFirst { itemEntryId(it) == currentEntryId }
                     if (targetIdx >= 0) {
                         val before = restored.subList(0, targetIdx)
                         val after = restored.subList(targetIdx + 1, restored.size)
@@ -381,7 +406,7 @@ class PlaybackController(
                         val newCurIdx = controller.currentMediaItemIndex
                         controller.replaceMediaItems(newCurIdx + 1, controller.mediaItemCount, after)
                     }
-                    unshuffledSongIds = emptyList()
+                    unshuffledEntryIds = emptyList()
                 }
             }
             syncStateFromController(controller)
@@ -458,6 +483,7 @@ class PlaybackController(
                 durationMs = extras?.getLong(PlaybackMediaHelper.EXTRA_DURATION_MS) ?: 0L,
                 path = extras?.getString(PlaybackMediaHelper.EXTRA_PATH).orEmpty(),
                 isCurrent = idx == currentIndex,
+                entryId = itemEntryId(item),
             )
         }
 
@@ -538,6 +564,11 @@ class PlaybackController(
         item.mediaMetadata.extras?.getLong(PlaybackMediaHelper.EXTRA_SONG_ID)
             ?: item.mediaId.toLongOrNull()
             ?: 0L
+
+    private fun itemEntryId(item: MediaItem): String =
+        item.mediaMetadata.extras?.getString(PlaybackMediaHelper.EXTRA_ENTRY_ID)
+            ?.takeIf { it.isNotBlank() }
+            ?: "${item.mediaId}_${System.identityHashCode(item)}"
 
     private fun mapRepeatMode(playerMode: Int): RepeatMode = when (playerMode) {
         Player.REPEAT_MODE_ONE -> RepeatMode.ONE

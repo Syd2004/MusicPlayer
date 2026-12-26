@@ -8,9 +8,11 @@ import com.veritas.musicplayer.data.MusicDatabase
 import com.veritas.musicplayer.data.SongEntity
 import com.veritas.musicplayer.sound.ReplayGainTags
 import java.io.File
+import java.util.UUID
 
 internal object PlaybackMediaHelper {
 
+    const val EXTRA_ENTRY_ID = "entry_id"
     const val EXTRA_SONG_ID = "song_id"
     const val EXTRA_ALBUM_ID = "album_id"
     const val EXTRA_PATH = "path"
@@ -49,6 +51,7 @@ internal object PlaybackMediaHelper {
         coverAuthority: String,
     ): MediaItem {
         val extras = Bundle().apply {
+            putString(EXTRA_ENTRY_ID, UUID.randomUUID().toString())
             putLong(EXTRA_SONG_ID, song.id)
             if (song.albumId != null) {
                 putLong(EXTRA_ALBUM_ID, song.albumId)

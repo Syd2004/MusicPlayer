@@ -1,11 +1,12 @@
 package com.veritas.musicplayer.ui
 
 import android.os.Environment
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -27,20 +28,30 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.veritas.musicplayer.AppContainer
 import com.veritas.musicplayer.library.EntityResolver
 import com.veritas.musicplayer.library.ScanTrigger
@@ -53,13 +64,32 @@ import com.veritas.musicplayer.settings.SortPreference
 import com.veritas.musicplayer.sound.SoundRepository
 import com.veritas.musicplayer.stats.RoomStatsRepository
 import com.veritas.musicplayer.stats.StatsRepository
-import com.veritas.musicplayer.stats.StatsScope
+import com.veritas.musicplayer.ui.components.SongCoverThumbnail
 import com.veritas.musicplayer.ui.library.AlbumDetailScreen
 import com.veritas.musicplayer.ui.library.ArtistDetailScreen
 import com.veritas.musicplayer.ui.library.GenreDetailScreen
 import com.veritas.musicplayer.ui.library.LibraryScreen
 import com.veritas.musicplayer.ui.library.LibraryViewModel
 import com.veritas.musicplayer.ui.library.PlaylistDetailScreen
+import com.veritas.musicplayer.ui.navigation.AlbumDetailRoute
+import com.veritas.musicplayer.ui.navigation.ArtistDetailRoute
+import com.veritas.musicplayer.ui.navigation.AudioFocusRoute
+import com.veritas.musicplayer.ui.navigation.DiagnosticsRoute
+import com.veritas.musicplayer.ui.navigation.FilesWithIssuesRoute
+import com.veritas.musicplayer.ui.navigation.GenreDetailRoute
+import com.veritas.musicplayer.ui.navigation.LibraryRoute
+import com.veritas.musicplayer.ui.navigation.NowPlayingRoute
+import com.veritas.musicplayer.ui.navigation.PlaylistDetailRoute
+import com.veritas.musicplayer.ui.navigation.PlaylistsRoute
+import com.veritas.musicplayer.ui.navigation.QueueRoute
+import com.veritas.musicplayer.ui.navigation.ScanFoldersRoute
+import com.veritas.musicplayer.ui.navigation.SearchRoute
+import com.veritas.musicplayer.ui.navigation.SettingsRoute
+import com.veritas.musicplayer.ui.navigation.SoundRoute
+import com.veritas.musicplayer.ui.navigation.StatsRoute
+import com.veritas.musicplayer.ui.navigation.TagEditorRoute
+import com.veritas.musicplayer.ui.navigation.statsScopeFromRouteArgs
+import com.veritas.musicplayer.ui.navigation.toRouteArgs
 import com.veritas.musicplayer.ui.onboarding.FirstRunWizardScreen
 import com.veritas.musicplayer.ui.playback.FloatingBottomContainer
 import com.veritas.musicplayer.ui.playback.NavBarItem
@@ -90,20 +120,11 @@ enum class TopDestination(val label: String, val icon: ImageVector) {
     SETTINGS("Settings", Icons.Default.Settings),
 }
 
-sealed interface AppRoute {
-    data class AlbumDetail(val albumId: Long) : AppRoute
-    data class ArtistDetail(val artistId: Long, val statsScope: StatsScope = StatsScope.Default) : AppRoute
-    data class GenreDetail(val genreId: Long, val statsScope: StatsScope = StatsScope.Default) : AppRoute
-    data object NowPlaying : AppRoute
-    data object Queue : AppRoute
-    data object Search : AppRoute
-    data object ScanFolders : AppRoute
-    data object AudioFocus : AppRoute
-    data object FilesWithIssues : AppRoute
-    data object Diagnostics : AppRoute
-    data object Sound : AppRoute
-    data class TagEditor(val songIds: List<Long>, val sessionId: Long) : AppRoute
-    data class PlaylistDetail(val playlistId: Long) : AppRoute
+private fun TopDestination.toRoute(): Any = when (this) {
+    TopDestination.LIBRARY -> LibraryRoute
+    TopDestination.PLAYLISTS -> PlaylistsRoute
+    TopDestination.STATS -> StatsRoute
+    TopDestination.SETTINGS -> SettingsRoute
 }
 
 @Composable
@@ -116,24 +137,29 @@ fun MusicPlayerApp(container: AppContainer) {
     )
     val settingsOrNull by libraryViewModel.settings.collectAsStateWithLifecycle()
     val settings = settingsOrNull ?: AppSettings()
-    val playbackState by container.playbackActions.state.collectAsStateWithLifecycle()
+    val currentSongId by container.playbackActions.currentSongId.collectAsStateWithLifecycle(initialValue = null)
+    val hasLoadedQueue by container.playbackActions.hasLoadedQueue.collectAsStateWithLifecycle(initialValue = false)
     val snackbarHostState = remember { SnackbarHostState() }
-    var libraryTabIndex by remember { mutableIntStateOf(0) }
+    var libraryTabIndex by rememberSaveable { mutableIntStateOf(0) }
 
     var hasPermission by remember { mutableStateOf(Environment.isExternalStorageManager()) }
     var didInitialScan by remember { mutableStateOf(false) }
     var lastPausedAtMs by remember { mutableLongStateOf(0L) }
 
-    val exporter by lazy { Exporter(container.database) }
-    val scheduledExporter by lazy { ScheduledExporter(exporter, container.settingsStore, container.diagnosticsLog) }
-    val statsRepository: StatsRepository by lazy {
+    val exporter = remember(container) { Exporter(container.database) }
+    val scheduledExporter = remember(container, exporter) {
+        ScheduledExporter(exporter, container.settingsStore, container.diagnosticsLog)
+    }
+    val statsRepository: StatsRepository = remember(container) {
         RoomStatsRepository(
             dao = container.database.statsDao(),
             artistDao = container.database.artistDao(),
             genreDao = container.database.genreDao(),
         )
     }
-    val soundRepository = SoundRepository(container.settingsStore, container.database.eqPresetDao())
+    val soundRepository = remember(container) {
+        SoundRepository(container.settingsStore, container.database.eqPresetDao())
+    }
     val sleepState by container.sleepTimerHub.state.collectAsStateWithLifecycle()
     var addToPlaylistSongIds by remember { mutableStateOf<List<Long>?>(null) }
 
@@ -195,12 +221,22 @@ fun MusicPlayerApp(container: AppContainer) {
         }
     }
 
-    var currentTop by remember { mutableStateOf(TopDestination.LIBRARY) }
-    val backStack = remember { mutableStateListOf<AppRoute>() }
-    var tagEditorSessionId by remember { mutableLongStateOf(0L) }
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDest = backStackEntry?.destination
+    var selectedTop by rememberSaveable { mutableStateOf(TopDestination.LIBRARY) }
+    var tagEditorSessionId by rememberSaveable { mutableLongStateOf(0L) }
+
+    LaunchedEffect(currentDest) {
+        when {
+            currentDest?.hasRoute<LibraryRoute>() == true -> selectedTop = TopDestination.LIBRARY
+            currentDest?.hasRoute<PlaylistsRoute>() == true -> selectedTop = TopDestination.PLAYLISTS
+            currentDest?.hasRoute<StatsRoute>() == true -> selectedTop = TopDestination.STATS
+            currentDest?.hasRoute<SettingsRoute>() == true -> selectedTop = TopDestination.SETTINGS
+        }
+    }
 
     val showFirstRunWizard = settingsOrNull != null && !settings.firstRunCompleted
-    val currentRoute = backStack.lastOrNull()
 
     fun showMessage(msg: String) {
         scope.launch { snackbarHostState.showSnackbar(msg) }
@@ -210,7 +246,7 @@ fun MusicPlayerApp(container: AppContainer) {
         val validIds = ids.distinct()
         if (validIds.isNotEmpty()) {
             tagEditorSessionId += 1L
-            backStack.add(AppRoute.TagEditor(validIds, tagEditorSessionId))
+            navController.navigate(TagEditorRoute(validIds, tagEditorSessionId))
         }
     }
 
@@ -220,20 +256,21 @@ fun MusicPlayerApp(container: AppContainer) {
             if (id != null) openTagEditor(listOf(id)) else showMessage("Song not found in the library")
         }
     }
+
+    val isNowPlaying = currentDest?.hasRoute<NowPlayingRoute>() == true
     val showFloatingBar = !showFirstRunWizard && (
-            currentRoute == null || currentRoute is AppRoute.AlbumDetail || currentRoute is AppRoute.ArtistDetail ||
-                    currentRoute is AppRoute.GenreDetail || currentRoute is AppRoute.PlaylistDetail
-            )
+        currentDest == null ||
+            currentDest.hasRoute<LibraryRoute>() ||
+            currentDest.hasRoute<PlaylistsRoute>() ||
+            currentDest.hasRoute<StatsRoute>() ||
+            currentDest.hasRoute<SettingsRoute>() ||
+            currentDest.hasRoute<AlbumDetailRoute>() ||
+            currentDest.hasRoute<ArtistDetailRoute>() ||
+            currentDest.hasRoute<GenreDetailRoute>() ||
+            currentDest.hasRoute<PlaylistDetailRoute>()
+        )
 
-    BackHandler(enabled = backStack.isNotEmpty() || currentTop != TopDestination.LIBRARY) {
-        if (backStack.isNotEmpty()) {
-            backStack.removeAt(backStack.lastIndex)
-        } else if (currentTop != TopDestination.LIBRARY) {
-            currentTop = TopDestination.LIBRARY
-        }
-    }
-
-    fun openArtistByName(name: String) {
+    fun openArtistByName(name: String, replaceCurrent: Boolean = false) {
         scope.launch {
             val targetKey = EntityResolver.normalizeKey(name)
             val artists = container.libraryRepository
@@ -241,17 +278,62 @@ fun MusicPlayerApp(container: AppContainer) {
                 .first()
             val match = artists.firstOrNull { EntityResolver.normalizeKey(it.name) == targetKey }
             if (match != null) {
-                backStack.add(AppRoute.ArtistDetail(match.id))
+                if (replaceCurrent) {
+                    navController.popBackStack()
+                }
+                navController.navigate(ArtistDetailRoute(match.id))
             } else {
                 showMessage("Artist not found")
             }
         }
     }
 
-    val bottomPadding = when {
-        !showFloatingBar -> 0.dp
-        playbackState.hasLoadedQueue -> 156.dp
-        else -> 88.dp
+    fun navigateToTopTab(dest: TopDestination) {
+        if (dest == selectedTop) {
+            val target = dest.toRoute()
+            val isAtRoot = when (dest) {
+                TopDestination.LIBRARY -> currentDest?.hasRoute<LibraryRoute>() == true
+                TopDestination.PLAYLISTS -> currentDest?.hasRoute<PlaylistsRoute>() == true
+                TopDestination.STATS -> currentDest?.hasRoute<StatsRoute>() == true
+                TopDestination.SETTINGS -> currentDest?.hasRoute<SettingsRoute>() == true
+            }
+            if (!isAtRoot) {
+                val popped = when (dest) {
+                    TopDestination.LIBRARY -> navController.popBackStack<LibraryRoute>(inclusive = false)
+                    TopDestination.PLAYLISTS -> navController.popBackStack<PlaylistsRoute>(inclusive = false)
+                    TopDestination.STATS -> navController.popBackStack<StatsRoute>(inclusive = false)
+                    TopDestination.SETTINGS -> navController.popBackStack<SettingsRoute>(inclusive = false)
+                }
+                if (!popped) {
+                    navController.navigate(target) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            }
+            return
+        }
+        selectedTop = dest
+        navController.navigate(dest.toRoute()) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    val density = LocalDensity.current
+    var measuredFloatingBarHeightPx by remember { mutableIntStateOf(0) }
+    val bottomPadding: Dp = if (!showFloatingBar) {
+        0.dp
+    } else if (measuredFloatingBarHeightPx > 0) {
+        with(density) { measuredFloatingBarHeightPx.toDp() }
+    } else {
+        if (hasLoadedQueue) 156.dp else 88.dp
     }
 
     MusicPlayerTheme(
@@ -281,7 +363,7 @@ fun MusicPlayerApp(container: AppContainer) {
             },
             containerColor = MaterialTheme.colorScheme.background,
         ) { innerPadding ->
-            val topPad = if (currentRoute is AppRoute.NowPlaying) 0.dp else innerPadding.calculateTopPadding()
+            val topPad = if (isNowPlaying) 0.dp else innerPadding.calculateTopPadding()
             addToPlaylistSongIds?.let { ids ->
                 AddToPlaylistSheet(
                     songIds = ids,
@@ -292,192 +374,16 @@ fun MusicPlayerApp(container: AppContainer) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = topPad),
+                    .padding(top = topPad)
+                    .consumeWindowInsets(PaddingValues(top = topPad)),
             ) {
-                when (currentRoute) {
-                    is AppRoute.AlbumDetail -> AlbumDetailScreen(
-                        albumId = currentRoute.albumId,
-                        libraryRepository = container.libraryRepository,
-                        playbackActions = container.playbackActions,
-                        coverCache = container.coverCache,
-                        onBack = { backStack.removeAt(backStack.lastIndex) },
-                        onOpenArtistByName = ::openArtistByName,
-                        onEditTags = ::openTagEditor,
-                        onAddToPlaylist = { addToPlaylistSongIds = it },
-                        onShowMessage = ::showMessage,
-                        bottomContentPadding = bottomPadding,
-                    )
-
-                    is AppRoute.ArtistDetail -> ArtistDetailScreen(
-                        artistId = currentRoute.artistId,
-                        statsScope = currentRoute.statsScope,
-                        libraryRepository = container.libraryRepository,
-                        statsRepository = statsRepository,
-                        playbackActions = container.playbackActions,
-                        coverCache = container.coverCache,
-                        onBack = { backStack.removeAt(backStack.lastIndex) },
-                        onOpenAlbum = { backStack.add(AppRoute.AlbumDetail(it)) },
-                        onOpenArtistByName = ::openArtistByName,
-                        onEditTags = ::openTagEditor,
-                        onAddToPlaylist = { addToPlaylistSongIds = it },
-                        onShowMessage = ::showMessage,
-                        bottomContentPadding = bottomPadding,
-                    )
-
-                    is AppRoute.GenreDetail -> GenreDetailScreen(
-                        genreId = currentRoute.genreId,
-                        statsScope = currentRoute.statsScope,
-                        libraryRepository = container.libraryRepository,
-                        statsRepository = statsRepository,
-                        playbackActions = container.playbackActions,
-                        coverCache = container.coverCache,
-                        onBack = { backStack.removeAt(backStack.lastIndex) },
-                        onOpenAlbum = { backStack.add(AppRoute.AlbumDetail(it)) },
-                        onOpenArtistByName = ::openArtistByName,
-                        onEditTags = ::openTagEditor,
-                        onAddToPlaylist = { addToPlaylistSongIds = it },
-                        onShowMessage = ::showMessage,
-                        bottomContentPadding = bottomPadding,
-                    )
-
-                    AppRoute.NowPlaying -> NowPlayingScreen(
-                        state = playbackState,
-                        coverCache = container.coverCache,
-                        onCollapse = { backStack.removeAt(backStack.lastIndex) },
-                        onOpenQueue = { backStack.add(AppRoute.Queue) },
-                        onOpenSound = { backStack.add(AppRoute.Sound) },
-                        onOpenAlbum = { albumId ->
-                            backStack.removeAt(backStack.lastIndex)
-                            backStack.add(AppRoute.AlbumDetail(albumId))
-                        },
-                        onOpenArtistByName = { name ->
-                            backStack.removeAt(backStack.lastIndex)
-                            openArtistByName(name)
-                        },
-                        onTogglePlayPause = container.playbackActions::togglePlayPause,
-                        onSeekTo = container.playbackActions::seekTo,
-                        onSkipNext = container.playbackActions::skipToNext,
-                        onSkipPrevious = container.playbackActions::skipToPrevious,
-                        onToggleShuffle = container.playbackActions::toggleShuffle,
-                        onCycleRepeat = container.playbackActions::cycleRepeatMode,
-                        onSetSpeed = container.playbackActions::setPlaybackSpeed,
-                        onShowMessage = ::showMessage,
-                        onEditTags = { playbackState.currentSongId?.let { openTagEditor(listOf(it)) } },
-                        sleepState = sleepState,
-                        onSetSleepTimer = container.sleepTimerHub::set
-                    )
-
-                    AppRoute.Queue -> QueueScreen(
-                        state = playbackState,
-                        coverCache = container.coverCache,
-                        onBack = { backStack.removeAt(backStack.lastIndex) },
-                        onSelectIndex = container.playbackActions::seekToQueueIndex,
-                        onMoveItem = { from, to ->
-                            scope.launch { container.playbackActions.moveQueueItem(from, to) }
-                        },
-                        onRemoveItem = { index ->
-                            scope.launch { container.playbackActions.removeQueueItem(index) }
-                        },
-                        onClearQueue = {
-                            scope.launch { container.playbackActions.clearQueue() }
-                        },
-                        onSaveAsPlaylist = { addToPlaylistSongIds = playbackState.queue.map { it.songId } },
-                    )
-
-                    AppRoute.Search -> SearchScreen(
-                        libraryRepository = container.libraryRepository,
-                        playbackActions = container.playbackActions,
-                        coverCache = container.coverCache,
-                        onBack = { backStack.removeAt(backStack.lastIndex) },
-                        onOpenAlbum = { backStack.add(AppRoute.AlbumDetail(it)) },
-                        onOpenArtist = { backStack.add(AppRoute.ArtistDetail(it)) },
-                        onOpenGenre = { backStack.add(AppRoute.GenreDetail(it)) },
-                        onOpenArtistByName = ::openArtistByName,
-                        onEditTags = ::openTagEditor,
-                        onAddToPlaylist = { addToPlaylistSongIds = it },
-                        onShowMessage = ::showMessage,
-                    )
-
-                    AppRoute.ScanFolders -> ScanFoldersScreen(
-                        settingsStore = container.settingsStore,
-                        onBack = { backStack.removeAt(backStack.lastIndex) },
-                    )
-
-                    AppRoute.AudioFocus -> AudioFocusScreen(
-                        settingsStore = container.settingsStore,
-                        onBack = { backStack.removeAt(backStack.lastIndex) },
-                    )
-
-                    AppRoute.FilesWithIssues -> FilesWithIssuesScreen(
-                        libraryRepository = container.libraryRepository,
-                        onBack = { backStack.removeAt(backStack.lastIndex) },
-                        onShowMessage = ::showMessage,
-                        onEditByPath = openTagEditorForPath,
-                    )
-
-                    AppRoute.Diagnostics -> DiagnosticsScreen(
-                        diagnosticsLog = container.diagnosticsLog,
-                        onBack = { backStack.removeAt(backStack.lastIndex) },
-                    )
-
-                    AppRoute.Sound -> {
-                        val vm: SoundViewModel = viewModel(
-                            factory = remember(soundRepository) { SoundViewModel.factory(soundRepository) },
-                        )
-                        val uiState by vm.uiState.collectAsStateWithLifecycle()
-                        SoundScreen(
-                            state = uiState,
-                            onBack = { backStack.removeAt(backStack.lastIndex) },
-                            onEqEnabled = vm::setEqEnabled,
-                            onPreamp = vm::setPreamp,
-                            onBand = vm::setBand,
-                            onApplyPreset = vm::applyPreset,
-                            onReset = vm::resetEq,
-                            onReplayGainMode = vm::setReplayGainMode,
-                            onSavePreset = vm::savePreset,
-                            onDeletePreset = vm::deletePreset,
-                        )
-                    }
-
-                    is AppRoute.TagEditor -> {
-                        val vm: TagEditorViewModel = viewModel(
-                            key = "tag-editor-${currentRoute.sessionId}-${currentRoute.songIds.joinToString(",")}",
-                            factory = TagEditorViewModel.factory(currentRoute.songIds, container),
-                        )
-                        TagEditorScreen(
-                            viewModel = vm,
-                            firstSongId = currentRoute.songIds.firstOrNull() ?: return@Box,
-                            cover = { songId, path, modifier ->
-                                com.veritas.musicplayer.ui.components.SongCoverThumbnail(
-                                    songId = songId,
-                                    path = path,
-                                    fallbackLabel = "Cover",
-                                    coverCache = container.coverCache,
-                                    modifier = modifier,
-                                )
-                            },
-                            onClose = { if (backStack.isNotEmpty()) backStack.removeAt(backStack.lastIndex) },
-                        )
-                    }
-
-                    is AppRoute.PlaylistDetail -> PlaylistDetailScreen(
-                        playlistId = currentRoute.playlistId,
-                        playlistRepository = container.playlistRepository,
-                        libraryRepository = container.libraryRepository,
-                        statsRepository = statsRepository,
-                        playbackActions = container.playbackActions,
-                        coverCache = container.coverCache,
-                        onBack = { backStack.removeAt(backStack.lastIndex) },
-                        onOpenAlbum = { backStack.add(AppRoute.AlbumDetail(it)) },
-                        onOpenArtistByName = ::openArtistByName,
-                        onEditTags = ::openTagEditor,
-                        onAddToPlaylist = { addToPlaylistSongIds = it },
-                        onShowMessage = ::showMessage,
-                        bottomContentPadding = bottomPadding,
-                    )
-
-                    null -> when (currentTop) {
-                        TopDestination.LIBRARY -> LibraryScreen(
+                NavHost(
+                    navController = navController,
+                    startDestination = LibraryRoute,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    composable<LibraryRoute> {
+                        LibraryScreen(
                             viewModel = libraryViewModel,
                             libraryRepository = container.libraryRepository,
                             playbackActions = container.playbackActions,
@@ -486,32 +392,43 @@ fun MusicPlayerApp(container: AppContainer) {
                             hasStoragePermission = hasPermission,
                             initialTabIndex = libraryTabIndex,
                             onTabChanged = { libraryTabIndex = it },
-                            onOpenSearch = { backStack.add(AppRoute.Search) },
-                            onOpenAlbum = { backStack.add(AppRoute.AlbumDetail(it)) },
-                            onOpenArtist = { backStack.add(AppRoute.ArtistDetail(it)) },
-                            onOpenGenre = { backStack.add(AppRoute.GenreDetail(it)) },
-                            onOpenArtistByName = ::openArtistByName,
+                            onOpenSearch = { navController.navigate(SearchRoute) },
+                            onOpenAlbum = { navController.navigate(AlbumDetailRoute(it)) },
+                            onOpenArtist = { navController.navigate(ArtistDetailRoute(it)) },
+                            onOpenGenre = { navController.navigate(GenreDetailRoute(it)) },
+                            onOpenArtistByName = { openArtistByName(it) },
                             onOpenScanFoldersSettings = {
-                                currentTop = TopDestination.SETTINGS
-                                backStack.add(AppRoute.ScanFolders)
+                                selectedTop = TopDestination.SETTINGS
+                                navController.navigate(SettingsRoute) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                                navController.navigate(ScanFoldersRoute)
                             },
                             onShowMessage = ::showMessage,
                             bottomContentPadding = bottomPadding,
                             onEditTags = ::openTagEditor,
                             onAddToPlaylist = { addToPlaylistSongIds = it },
                         )
+                    }
 
-                        TopDestination.PLAYLISTS -> PlaylistsScreen(
+                    composable<PlaylistsRoute> {
+                        PlaylistsScreen(
                             playlistRepository = container.playlistRepository,
                             settings = settings,
                             settingsStore = container.settingsStore,
                             coverCache = container.coverCache,
-                            onOpenPlaylist = { backStack.add(AppRoute.PlaylistDetail(it)) },
+                            onOpenPlaylist = { navController.navigate(PlaylistDetailRoute(it)) },
                             onShowMessage = ::showMessage,
                             bottomContentPadding = bottomPadding,
                         )
+                    }
 
-                        TopDestination.STATS -> StatsScreen(
+                    composable<StatsRoute> {
+                        StatsScreen(
                             viewModel = viewModel(
                                 factory = remember(statsRepository) {
                                     StatsViewModel.factory(statsRepository)
@@ -528,17 +445,260 @@ fun MusicPlayerApp(container: AppContainer) {
                                     )
                                 }
                             },
-                            onArtistClick = { id, _, scope -> backStack.add(AppRoute.ArtistDetail(id, scope)) },
-                            onGenreClick = { id, _, scope -> backStack.add(AppRoute.GenreDetail(id, scope)) },
+                            onArtistClick = { id, _, statsScope ->
+                                val args = statsScope.toRouteArgs()
+                                navController.navigate(
+                                    ArtistDetailRoute(
+                                        artistId = id,
+                                        rangeKind = args.rangeKind,
+                                        epochDay = args.epochDay,
+                                        metric = args.metric,
+                                    ),
+                                )
+                            },
+                            onGenreClick = { id, _, statsScope ->
+                                val args = statsScope.toRouteArgs()
+                                navController.navigate(
+                                    GenreDetailRoute(
+                                        genreId = id,
+                                        rangeKind = args.rangeKind,
+                                        epochDay = args.epochDay,
+                                        metric = args.metric,
+                                    ),
+                                )
+                            },
                         )
+                    }
 
-                        TopDestination.SETTINGS -> SettingsScreen(
+                    composable<SettingsRoute> {
+                        SettingsScreen(
                             settingsStore = container.settingsStore,
                             libraryRepository = container.libraryRepository,
-                            onOpenScanFolders = { backStack.add(AppRoute.ScanFolders) },
-                            onOpenAudioFocus = { backStack.add(AppRoute.AudioFocus) },
-                            onOpenFilesWithIssues = { backStack.add(AppRoute.FilesWithIssues) },
-                            onOpenDiagnostics = { backStack.add(AppRoute.Diagnostics) },
+                            onOpenScanFolders = { navController.navigate(ScanFoldersRoute) },
+                            onOpenAudioFocus = { navController.navigate(AudioFocusRoute) },
+                            onOpenFilesWithIssues = { navController.navigate(FilesWithIssuesRoute) },
+                            onOpenDiagnostics = { navController.navigate(DiagnosticsRoute) },
+                            onShowMessage = ::showMessage,
+                            bottomContentPadding = bottomPadding,
+                        )
+                    }
+
+                    composable<AlbumDetailRoute> { entry ->
+                        val route = entry.toRoute<AlbumDetailRoute>()
+                        AlbumDetailScreen(
+                            albumId = route.albumId,
+                            libraryRepository = container.libraryRepository,
+                            playbackActions = container.playbackActions,
+                            coverCache = container.coverCache,
+                            onBack = { navController.popBackStack() },
+                            onOpenArtistByName = { openArtistByName(it) },
+                            onEditTags = ::openTagEditor,
+                            onAddToPlaylist = { addToPlaylistSongIds = it },
+                            onShowMessage = ::showMessage,
+                            bottomContentPadding = bottomPadding,
+                        )
+                    }
+
+                    composable<ArtistDetailRoute> { entry ->
+                        val route = entry.toRoute<ArtistDetailRoute>()
+                        val statsScope = remember(route.rangeKind, route.epochDay, route.metric) {
+                            statsScopeFromRouteArgs(route.rangeKind, route.epochDay, route.metric)
+                        }
+                        ArtistDetailScreen(
+                            artistId = route.artistId,
+                            statsScope = statsScope,
+                            libraryRepository = container.libraryRepository,
+                            statsRepository = statsRepository,
+                            playbackActions = container.playbackActions,
+                            coverCache = container.coverCache,
+                            onBack = { navController.popBackStack() },
+                            onOpenAlbum = { navController.navigate(AlbumDetailRoute(it)) },
+                            onOpenArtistByName = { openArtistByName(it) },
+                            onEditTags = ::openTagEditor,
+                            onAddToPlaylist = { addToPlaylistSongIds = it },
+                            onShowMessage = ::showMessage,
+                            bottomContentPadding = bottomPadding,
+                        )
+                    }
+
+                    composable<GenreDetailRoute> { entry ->
+                        val route = entry.toRoute<GenreDetailRoute>()
+                        val statsScope = remember(route.rangeKind, route.epochDay, route.metric) {
+                            statsScopeFromRouteArgs(route.rangeKind, route.epochDay, route.metric)
+                        }
+                        GenreDetailScreen(
+                            genreId = route.genreId,
+                            statsScope = statsScope,
+                            libraryRepository = container.libraryRepository,
+                            statsRepository = statsRepository,
+                            playbackActions = container.playbackActions,
+                            coverCache = container.coverCache,
+                            onBack = { navController.popBackStack() },
+                            onOpenAlbum = { navController.navigate(AlbumDetailRoute(it)) },
+                            onOpenArtistByName = { openArtistByName(it) },
+                            onEditTags = ::openTagEditor,
+                            onAddToPlaylist = { addToPlaylistSongIds = it },
+                            onShowMessage = ::showMessage,
+                            bottomContentPadding = bottomPadding,
+                        )
+                    }
+
+                    composable<NowPlayingRoute> {
+                        val playbackState by container.playbackActions.state.collectAsStateWithLifecycle()
+                        NowPlayingScreen(
+                            state = playbackState,
+                            coverCache = container.coverCache,
+                            onCollapse = { navController.popBackStack() },
+                            onOpenQueue = { navController.navigate(QueueRoute) },
+                            onOpenSound = { navController.navigate(SoundRoute) },
+                            onOpenAlbum = { albumId ->
+                                navController.popBackStack()
+                                navController.navigate(AlbumDetailRoute(albumId))
+                            },
+                            onOpenArtistByName = { name ->
+                                openArtistByName(name, replaceCurrent = true)
+                            },
+                            onTogglePlayPause = container.playbackActions::togglePlayPause,
+                            onSeekTo = container.playbackActions::seekTo,
+                            onSkipNext = container.playbackActions::skipToNext,
+                            onSkipPrevious = container.playbackActions::skipToPrevious,
+                            onToggleShuffle = container.playbackActions::toggleShuffle,
+                            onCycleRepeat = container.playbackActions::cycleRepeatMode,
+                            onSetSpeed = container.playbackActions::setPlaybackSpeed,
+                            onShowMessage = ::showMessage,
+                            onAddToPlaylist = {
+                                (playbackState.currentSongId ?: currentSongId)?.let { addToPlaylistSongIds = listOf(it) }
+                            },
+                            onEditTags = {
+                                (playbackState.currentSongId ?: currentSongId)?.let { openTagEditor(listOf(it)) }
+                            },
+                            sleepState = sleepState,
+                            onSetSleepTimer = container.sleepTimerHub::set,
+                        )
+                    }
+
+                    composable<QueueRoute> {
+                        val playbackState by container.playbackActions.state.collectAsStateWithLifecycle()
+                        QueueScreen(
+                            state = playbackState,
+                            coverCache = container.coverCache,
+                            onBack = { navController.popBackStack() },
+                            onSelectIndex = container.playbackActions::seekToQueueIndex,
+                            onMoveItem = { from, to ->
+                                scope.launch { container.playbackActions.moveQueueItem(from, to) }
+                            },
+                            onRemoveItem = { index ->
+                                scope.launch { container.playbackActions.removeQueueItem(index) }
+                            },
+                            onClearQueue = {
+                                scope.launch { container.playbackActions.clearQueue() }
+                            },
+                            onSaveAsPlaylist = { addToPlaylistSongIds = playbackState.queue.map { it.songId } },
+                        )
+                    }
+
+                    composable<SearchRoute> {
+                        SearchScreen(
+                            libraryRepository = container.libraryRepository,
+                            playbackActions = container.playbackActions,
+                            coverCache = container.coverCache,
+                            onBack = { navController.popBackStack() },
+                            onOpenAlbum = { navController.navigate(AlbumDetailRoute(it)) },
+                            onOpenArtist = { navController.navigate(ArtistDetailRoute(it)) },
+                            onOpenGenre = { navController.navigate(GenreDetailRoute(it)) },
+                            onOpenArtistByName = { openArtistByName(it) },
+                            onEditTags = ::openTagEditor,
+                            onAddToPlaylist = { addToPlaylistSongIds = it },
+                            onShowMessage = ::showMessage,
+                        )
+                    }
+
+                    composable<ScanFoldersRoute> {
+                        ScanFoldersScreen(
+                            settingsStore = container.settingsStore,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+
+                    composable<AudioFocusRoute> {
+                        AudioFocusScreen(
+                            settingsStore = container.settingsStore,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+
+                    composable<FilesWithIssuesRoute> {
+                        FilesWithIssuesScreen(
+                            libraryRepository = container.libraryRepository,
+                            onBack = { navController.popBackStack() },
+                            onShowMessage = ::showMessage,
+                            onEditByPath = openTagEditorForPath,
+                        )
+                    }
+
+                    composable<DiagnosticsRoute> {
+                        DiagnosticsScreen(
+                            diagnosticsLog = container.diagnosticsLog,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+
+                    composable<SoundRoute> {
+                        val vm: SoundViewModel = viewModel(
+                            factory = remember(soundRepository) { SoundViewModel.factory(soundRepository) },
+                        )
+                        val uiState by vm.uiState.collectAsStateWithLifecycle()
+                        SoundScreen(
+                            state = uiState,
+                            onBack = { navController.popBackStack() },
+                            onEqEnabled = vm::setEqEnabled,
+                            onPreamp = vm::setPreamp,
+                            onBand = vm::setBand,
+                            onApplyPreset = vm::applyPreset,
+                            onReset = vm::resetEq,
+                            onReplayGainMode = vm::setReplayGainMode,
+                            onSavePreset = vm::savePreset,
+                            onDeletePreset = vm::deletePreset,
+                        )
+                    }
+
+                    composable<TagEditorRoute> { entry ->
+                        val route = entry.toRoute<TagEditorRoute>()
+                        val vm: TagEditorViewModel = viewModel(
+                            key = "tag-editor-${route.sessionId}-${route.songIds.joinToString(",")}",
+                            factory = TagEditorViewModel.factory(route.songIds, container),
+                        )
+                        TagEditorScreen(
+                            viewModel = vm,
+                            firstSongId = route.songIds.firstOrNull() ?: return@composable,
+                            cover = { songId, path, modifier ->
+                                SongCoverThumbnail(
+                                    songId = songId,
+                                    path = path,
+                                    fallbackLabel = "Cover",
+                                    coverCache = container.coverCache,
+                                    modifier = modifier,
+                                )
+                            },
+                            onClose = { navController.popBackStack() },
+                        )
+                    }
+
+                    composable<PlaylistDetailRoute> { entry ->
+                        val route = entry.toRoute<PlaylistDetailRoute>()
+                        PlaylistDetailScreen(
+                            playlistId = route.playlistId,
+                            playlistRepository = container.playlistRepository,
+                            libraryRepository = container.libraryRepository,
+                            statsRepository = statsRepository,
+                            settingsStore = container.settingsStore,
+                            playbackActions = container.playbackActions,
+                            coverCache = container.coverCache,
+                            onBack = { navController.popBackStack() },
+                            onOpenAlbum = { navController.navigate(AlbumDetailRoute(it)) },
+                            onOpenArtistByName = { openArtistByName(it) },
+                            onEditTags = ::openTagEditor,
+                            onAddToPlaylist = { addToPlaylistSongIds = it },
                             onShowMessage = ::showMessage,
                             bottomContentPadding = bottomPadding,
                         )
@@ -549,21 +709,16 @@ fun MusicPlayerApp(container: AppContainer) {
                     val navItems = remember {
                         TopDestination.entries.map { NavBarItem(it, it.label, it.icon) }
                     }
-                    FloatingBottomContainer(
+                    FloatingBottomBarHost(
                         navItems = navItems,
-                        selected = currentTop,
-                        onSelectNav = { dest ->
-                            backStack.clear()
-                            currentTop = dest
-                        },
-                        playbackState = playbackState,
+                        selected = selectedTop,
+                        onSelectNav = ::navigateToTopTab,
+                        playbackActions = container.playbackActions,
                         coverCache = container.coverCache,
-                        onExpandNowPlaying = { backStack.add(AppRoute.NowPlaying) },
-                        onTogglePlayPause = container.playbackActions::togglePlayPause,
-                        onSkipNext = container.playbackActions::skipToNext,
-                        onSkipPrevious = container.playbackActions::skipToPrevious,
+                        onExpandNowPlaying = { navController.navigate(NowPlayingRoute) },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
+                            .onSizeChanged { measuredFloatingBarHeightPx = it.height }
                             .windowInsetsPadding(WindowInsets.navigationBars)
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                     )
@@ -574,10 +729,35 @@ fun MusicPlayerApp(container: AppContainer) {
 }
 
 @Composable
+private fun FloatingBottomBarHost(
+    navItems: List<NavBarItem<TopDestination>>,
+    selected: TopDestination,
+    onSelectNav: (TopDestination) -> Unit,
+    playbackActions: com.veritas.musicplayer.playback.PlaybackActions,
+    coverCache: com.veritas.musicplayer.library.CoverCache,
+    onExpandNowPlaying: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val playbackState by playbackActions.state.collectAsStateWithLifecycle()
+    FloatingBottomContainer(
+        navItems = navItems,
+        selected = selected,
+        onSelectNav = onSelectNav,
+        playbackState = playbackState,
+        coverCache = coverCache,
+        onExpandNowPlaying = onExpandNowPlaying,
+        onTogglePlayPause = playbackActions::togglePlayPause,
+        onSkipNext = playbackActions::skipToNext,
+        onSkipPrevious = playbackActions::skipToPrevious,
+        modifier = modifier,
+    )
+}
+
+@Composable
 private fun MilestonePlaceholderScreen(
     title: String,
     subtitle: String,
-    bottomContentPadding: androidx.compose.ui.unit.Dp,
+    bottomContentPadding: Dp,
 ) {
     Box(
         modifier = Modifier

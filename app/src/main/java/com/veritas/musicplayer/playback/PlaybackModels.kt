@@ -1,7 +1,10 @@
 package com.veritas.musicplayer.playback
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 enum class QueuePosition {
     NEXT,
@@ -23,6 +26,7 @@ data class QueueItemUi(
     val durationMs: Long,
     val path: String,
     val isCurrent: Boolean,
+    val entryId: String = "",
 )
 
 data class PlaybackUiState(
@@ -53,6 +57,12 @@ sealed interface PlaybackEvent {
 interface PlaybackActions {
     val state: StateFlow<PlaybackUiState>
     val events: SharedFlow<PlaybackEvent>
+
+    val currentSongId: Flow<Long?>
+        get() = state.map { it.currentSongId }.distinctUntilChanged()
+
+    val hasLoadedQueue: Flow<Boolean>
+        get() = state.map { it.hasLoadedQueue }.distinctUntilChanged()
 
     suspend fun play(
         songIds: List<Long>,
@@ -160,5 +170,21 @@ object QueueLogic {
         val current = songIds[clamped]
         val rest = songIds.filterIndexed { index, _ -> index != clamped }.shuffled(random)
         return listOf(current) + rest
+    }
+
+    /**
+     * Restores [currentItems] to the order given by [unshuffledKeys], appending any items
+     * that were added while shuffle was enabled.
+     */
+    fun <T, K> restoreUnshuffledOrder(
+        currentItems: List<T>,
+        unshuffledKeys: List<K>,
+        keyOf: (T) -> K,
+    ): List<T> {
+        val itemsByKey = currentItems.associateBy(keyOf)
+        val unshuffledSet = unshuffledKeys.toSet()
+        val restored = unshuffledKeys.mapNotNull { itemsByKey[it] }
+        val addedWhileShuffled = currentItems.filter { keyOf(it) !in unshuffledSet }
+        return restored + addedWhileShuffled
     }
 }

@@ -3,6 +3,7 @@ package com.veritas.musicplayer.ui.library
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,7 +43,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -51,33 +51,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.veritas.musicplayer.library.AlbumRow
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.veritas.musicplayer.library.CoverCache
-import com.veritas.musicplayer.library.EntityRow
 import com.veritas.musicplayer.library.LibraryRepository
 import com.veritas.musicplayer.library.SongDetail
-import com.veritas.musicplayer.library.SongFilter
 import com.veritas.musicplayer.playback.PlaybackActions
 import com.veritas.musicplayer.playback.QueuePosition
-import com.veritas.musicplayer.settings.SortField
-import com.veritas.musicplayer.settings.SortPreference
 import com.veritas.musicplayer.stats.Metric
 import com.veritas.musicplayer.stats.SongStat
 import com.veritas.musicplayer.stats.StatsRange
 import com.veritas.musicplayer.stats.StatsRepository
 import com.veritas.musicplayer.stats.StatsScope
-import com.veritas.musicplayer.stats.Within
 import com.veritas.musicplayer.stats.label
 import com.veritas.musicplayer.ui.components.DetailHeaderArt
 import com.veritas.musicplayer.ui.components.SongCoverThumbnail
 import com.veritas.musicplayer.ui.components.SongInfoDialog
 import com.veritas.musicplayer.ui.components.SongListTile
-import com.veritas.musicplayer.ui.stats.AllTimeResult
 import com.veritas.musicplayer.ui.stats.EntityStatsBlock
 import com.veritas.musicplayer.ui.stats.StatListRow
 import com.veritas.musicplayer.ui.stats.StatRow
 import com.veritas.musicplayer.ui.stats.StatsEntity
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,15 +88,15 @@ fun AlbumDetailScreen(
     bottomContentPadding: Dp,
 ) {
     val scope = rememberCoroutineScope()
-    val album by produceState<AlbumRow?>(initialValue = null, key1 = albumId) {
-        value = libraryRepository.album(albumId)
-    }
-    val songs by remember(albumId) {
-        libraryRepository.songs(
-            SortPreference(SortField.TITLE, ascending = true),
-            SongFilter.Album(albumId),
-        )
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val vm: AlbumDetailViewModel = viewModel(
+        key = "album-$albumId",
+        factory = remember(albumId, libraryRepository) {
+            AlbumDetailViewModel.factory(albumId, libraryRepository)
+        },
+    )
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val album = uiState?.album
+    val songs = uiState?.songs.orEmpty()
 
     var songInfoDetail by remember { mutableStateOf<SongDetail?>(null) }
     var selectedSongIds by remember { mutableStateOf<List<Long>>(emptyList()) }
@@ -136,6 +129,11 @@ fun AlbumDetailScreen(
             onAddToPlaylistSelected = onAddToPlaylist,
             onEditTagsSelected = onEditTags,
         )
+
+        if (uiState == null) {
+            Box(modifier = Modifier.fillMaxSize())
+            return@Column
+        }
 
         val listState = rememberLazyListState()
         val totalDurationMs = remember(songs) { songs.sumOf { it.durationMs.coerceAtLeast(0L) } }
@@ -238,28 +236,23 @@ fun ArtistDetailScreen(
     statsScope: StatsScope = StatsScope.Default
 ) {
     val scope = rememberCoroutineScope()
-    val artist by produceState<EntityRow?>(initialValue = null, key1 = artistId) {
-        value = libraryRepository.artist(artistId)
-    }
-    val albums by remember(artistId) {
-        libraryRepository.albums(SortPreference(SortField.TITLE, ascending = true), artistId = artistId)
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val songs by remember(artistId) {
-        libraryRepository.songs(
-            SortPreference(SortField.TITLE, ascending = true),
-            SongFilter.Artist(artistId),
-        )
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val vm: ArtistDetailViewModel = viewModel(
+        key = "artist-$artistId-${statsScope.range}-${statsScope.metric}",
+        factory = remember(artistId, statsScope, libraryRepository, statsRepository) {
+            ArtistDetailViewModel.factory(artistId, statsScope, libraryRepository, statsRepository)
+        },
+    )
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val artist = uiState?.artist
+    val albums = uiState?.albums.orEmpty()
+    val songs = uiState?.songs.orEmpty()
+    val allTime = uiState?.allTime
+    val topSongs = uiState?.topSongs
 
     var songInfoDetail by remember { mutableStateOf<SongDetail?>(null) }
     var selectedSongIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     val selectionActive = selectedSongIds.isNotEmpty()
     BackHandler(enabled = selectionActive) { selectedSongIds = emptyList() }
-    val allTime by remember(artistId) { statsRepository.artistAllTime(artistId).map(::AllTimeResult) }
-        .collectAsStateWithLifecycle(initialValue = null)
-    val topSongs by remember(artistId, statsScope) {
-        statsRepository.topSongs(statsScope.range, statsScope.metric, limit = 10, within = Within.Artist(artistId))
-    }.collectAsStateWithLifecycle(initialValue = null)
 
     Column(modifier = Modifier.fillMaxSize()) {
         DetailTopAppBar(
@@ -287,6 +280,11 @@ fun ArtistDetailScreen(
             onAddToPlaylistSelected = onAddToPlaylist,
             onEditTagsSelected = onEditTags,
         )
+
+        if (uiState == null) {
+            Box(modifier = Modifier.fillMaxSize())
+            return@Column
+        }
 
         val listState = rememberLazyListState()
         val totalDurationMs = remember(songs) { songs.sumOf { it.durationMs.coerceAtLeast(0L) } }
@@ -448,25 +446,22 @@ fun GenreDetailScreen(
     statsScope: StatsScope = StatsScope.Default,
 ) {
     val scope = rememberCoroutineScope()
-    val genre by produceState<EntityRow?>(initialValue = null, key1 = genreId) {
-        value = libraryRepository.genre(genreId)
-    }
-    val songs by remember(genreId) {
-        libraryRepository.songs(
-            SortPreference(SortField.TITLE, ascending = true),
-            SongFilter.Genre(genreId),
-        )
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val vm: GenreDetailViewModel = viewModel(
+        key = "genre-$genreId-${statsScope.range}-${statsScope.metric}",
+        factory = remember(genreId, statsScope, libraryRepository, statsRepository) {
+            GenreDetailViewModel.factory(genreId, statsScope, libraryRepository, statsRepository)
+        },
+    )
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val genre = uiState?.genre
+    val songs = uiState?.songs.orEmpty()
+    val genreAllTime = uiState?.allTime
+    val topSongs = uiState?.topSongs
 
     var songInfoDetail by remember { mutableStateOf<SongDetail?>(null) }
     var selectedSongIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     val selectionActive = selectedSongIds.isNotEmpty()
     BackHandler(enabled = selectionActive) { selectedSongIds = emptyList() }
-    val genreAllTime by remember(genreId) { statsRepository.genreAllTime(genreId).map(::AllTimeResult) }
-        .collectAsStateWithLifecycle(initialValue = null)
-    val topSongs by remember(genreId, statsScope) {
-        statsRepository.topSongs(statsScope.range, statsScope.metric, limit = 10, within = Within.Genre(genreId))
-    }.collectAsStateWithLifecycle(initialValue = null)
 
     Column(modifier = Modifier.fillMaxSize()) {
         DetailTopAppBar(
@@ -494,6 +489,11 @@ fun GenreDetailScreen(
             onAddToPlaylistSelected = onAddToPlaylist,
             onEditTagsSelected = onEditTags,
         )
+
+        if (uiState == null) {
+            Box(modifier = Modifier.fillMaxSize())
+            return@Column
+        }
 
         val listState = rememberLazyListState()
         val totalDurationMs = remember(songs) { songs.sumOf { it.durationMs.coerceAtLeast(0L) } }
