@@ -65,6 +65,7 @@ import com.veritas.musicplayer.sound.SoundRepository
 import com.veritas.musicplayer.stats.RoomStatsRepository
 import com.veritas.musicplayer.stats.StatsRepository
 import com.veritas.musicplayer.ui.components.SongCoverThumbnail
+import com.veritas.musicplayer.ui.components.UndoController
 import com.veritas.musicplayer.ui.library.AlbumDetailScreen
 import com.veritas.musicplayer.ui.library.ArtistDetailScreen
 import com.veritas.musicplayer.ui.library.GenreDetailScreen
@@ -140,6 +141,9 @@ fun MusicPlayerApp(container: AppContainer) {
     val currentSongId by container.playbackActions.currentSongId.collectAsStateWithLifecycle(initialValue = null)
     val hasLoadedQueue by container.playbackActions.hasLoadedQueue.collectAsStateWithLifecycle(initialValue = false)
     val snackbarHostState = remember { SnackbarHostState() }
+    val undoController = remember(snackbarHostState, scope) {
+        UndoController(snackbarHostState = snackbarHostState, appScope = scope)
+    }
     var libraryTabIndex by rememberSaveable { mutableIntStateOf(0) }
 
     var hasPermission by remember { mutableStateOf(Environment.isExternalStorageManager()) }
@@ -162,6 +166,7 @@ fun MusicPlayerApp(container: AppContainer) {
     }
     val sleepState by container.sleepTimerHub.state.collectAsStateWithLifecycle()
     var addToPlaylistSongIds by remember { mutableStateOf<List<Long>?>(null) }
+    var selectionBarActive by remember { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -258,7 +263,7 @@ fun MusicPlayerApp(container: AppContainer) {
     }
 
     val isNowPlaying = currentDest?.hasRoute<NowPlayingRoute>() == true
-    val showFloatingBar = !showFirstRunWizard && (
+    val screenSupportsFloatingBar = !showFirstRunWizard && (
         currentDest == null ||
             currentDest.hasRoute<LibraryRoute>() ||
             currentDest.hasRoute<PlaylistsRoute>() ||
@@ -269,6 +274,7 @@ fun MusicPlayerApp(container: AppContainer) {
             currentDest.hasRoute<GenreDetailRoute>() ||
             currentDest.hasRoute<PlaylistDetailRoute>()
         )
+    val showFloatingBar = screenSupportsFloatingBar && !selectionBarActive
 
     fun openArtistByName(name: String, replaceCurrent: Boolean = false) {
         scope.launch {
@@ -328,7 +334,7 @@ fun MusicPlayerApp(container: AppContainer) {
 
     val density = LocalDensity.current
     var measuredFloatingBarHeightPx by remember { mutableIntStateOf(0) }
-    val bottomPadding: Dp = if (!showFloatingBar) {
+    val bottomPadding: Dp = if (!screenSupportsFloatingBar) {
         0.dp
     } else if (measuredFloatingBarHeightPx > 0) {
         with(density) { measuredFloatingBarHeightPx.toDp() }
@@ -412,6 +418,7 @@ fun MusicPlayerApp(container: AppContainer) {
                             bottomContentPadding = bottomPadding,
                             onEditTags = ::openTagEditor,
                             onAddToPlaylist = { addToPlaylistSongIds = it },
+                            onSelectionActiveChange = { selectionBarActive = it },
                         )
                     }
 
@@ -453,6 +460,7 @@ fun MusicPlayerApp(container: AppContainer) {
                                         rangeKind = args.rangeKind,
                                         epochDay = args.epochDay,
                                         metric = args.metric,
+                                        fromStats = true,
                                     ),
                                 )
                             },
@@ -464,6 +472,7 @@ fun MusicPlayerApp(container: AppContainer) {
                                         rangeKind = args.rangeKind,
                                         epochDay = args.epochDay,
                                         metric = args.metric,
+                                        fromStats = true,
                                     ),
                                 )
                             },
@@ -496,6 +505,7 @@ fun MusicPlayerApp(container: AppContainer) {
                             onAddToPlaylist = { addToPlaylistSongIds = it },
                             onShowMessage = ::showMessage,
                             bottomContentPadding = bottomPadding,
+                            onSelectionActiveChange = { selectionBarActive = it },
                         )
                     }
 
@@ -507,6 +517,7 @@ fun MusicPlayerApp(container: AppContainer) {
                         ArtistDetailScreen(
                             artistId = route.artistId,
                             statsScope = statsScope,
+                            initialTopSongsExpanded = route.fromStats,
                             libraryRepository = container.libraryRepository,
                             statsRepository = statsRepository,
                             playbackActions = container.playbackActions,
@@ -518,6 +529,7 @@ fun MusicPlayerApp(container: AppContainer) {
                             onAddToPlaylist = { addToPlaylistSongIds = it },
                             onShowMessage = ::showMessage,
                             bottomContentPadding = bottomPadding,
+                            onSelectionActiveChange = { selectionBarActive = it },
                         )
                     }
 
@@ -529,6 +541,7 @@ fun MusicPlayerApp(container: AppContainer) {
                         GenreDetailScreen(
                             genreId = route.genreId,
                             statsScope = statsScope,
+                            initialTopSongsExpanded = route.fromStats,
                             libraryRepository = container.libraryRepository,
                             statsRepository = statsRepository,
                             playbackActions = container.playbackActions,
@@ -540,6 +553,7 @@ fun MusicPlayerApp(container: AppContainer) {
                             onAddToPlaylist = { addToPlaylistSongIds = it },
                             onShowMessage = ::showMessage,
                             bottomContentPadding = bottomPadding,
+                            onSelectionActiveChange = { selectionBarActive = it },
                         )
                     }
 
@@ -588,10 +602,28 @@ fun MusicPlayerApp(container: AppContainer) {
                                 scope.launch { container.playbackActions.moveQueueItem(from, to) }
                             },
                             onRemoveItem = { index ->
-                                scope.launch { container.playbackActions.removeQueueItem(index) }
+                                scope.launch {
+                                    val snapshot = container.playbackActions.removeQueueItemWithSnapshot(index) ?: return@launch
+                                    undoController.showBatchedUndo(
+                                        batchKey = "queue_remove",
+                                        firstMessage = "Removed \"${snapshot.title}\"",
+                                        batchedMessage = { count -> "Removed $count songs" },
+                                        onUndoItem = {
+                                            container.playbackActions.restoreRemovedQueueItem(snapshot)
+                                        },
+                                    )
+                                }
                             },
                             onClearQueue = {
-                                scope.launch { container.playbackActions.clearQueue() }
+                                scope.launch {
+                                    val snapshot = container.playbackActions.clearQueueWithSnapshot() ?: return@launch
+                                    undoController.showUndo(
+                                        message = "Cleared queue (${snapshot.count})",
+                                        onUndo = {
+                                            container.playbackActions.restoreClearedQueue(snapshot)
+                                        },
+                                    )
+                                }
                             },
                             onSaveAsPlaylist = { addToPlaylistSongIds = playbackState.queue.map { it.songId } },
                         )
@@ -700,6 +732,8 @@ fun MusicPlayerApp(container: AppContainer) {
                             onEditTags = ::openTagEditor,
                             onAddToPlaylist = { addToPlaylistSongIds = it },
                             onShowMessage = ::showMessage,
+                            undoController = undoController,
+                            appScope = scope,
                             bottomContentPadding = bottomPadding,
                         )
                     }

@@ -86,4 +86,25 @@ class PlaylistLogicTest {
             listOf(row(1, "a", 5), row(2, "b", 9), row(3, "c", 5)), SortPreference(SortField.SONG_COUNT, false))
         assertEquals(listOf(2L, 3L, 1L), byCount.map { it.id })  // desc; ties reversed by name too
     }
+
+    @Test fun filterEntriesMatchesTitleAndArtistAccentInsensitively() {
+        val beyonceSong = SongRow(
+            id = 1, uuid = null, path = "/m/1.mp3", folder = "/m", title = "Déjà Vu",
+            artistDisplay = "Beyoncé", artistNames = listOf("Beyoncé"), albumTitle = null, albumId = null,
+            trackNo = null, discNo = null, year = null, durationMs = 1000,
+            dateCreated = 1, dateModified = 1,
+            sortKey = "déjà vu", artistSortKey = "beyoncé", albumSortKey = "",
+        )
+        val otherSong = song(2, title = "Midnight")
+        val entries = listOf(
+            PlaylistEntryRow(10, 0, 1, beyonceSong, false),
+            PlaylistEntryRow(20, 1, 2, otherSong, false),
+        )
+
+        assertEquals(listOf(10L), PlaylistLogic.filterEntries(entries, "deja").map { it.itemId })
+        assertEquals(listOf(10L), PlaylistLogic.filterEntries(entries, "BEYONCE").map { it.itemId })
+        assertEquals(listOf(20L), PlaylistLogic.filterEntries(entries, "night").map { it.itemId })
+        assertEquals(listOf(10L, 20L), PlaylistLogic.filterEntries(entries, "   ").map { it.itemId })
+        assertEquals(emptyList<Long>(), PlaylistLogic.filterEntries(entries, "zzzz").map { it.itemId })
+    }
 }

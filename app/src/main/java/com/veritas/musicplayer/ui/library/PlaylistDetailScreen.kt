@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,7 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -29,6 +32,8 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
@@ -38,9 +43,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,14 +68,18 @@ import com.veritas.musicplayer.settings.SortField
 import com.veritas.musicplayer.settings.SortPreference
 import com.veritas.musicplayer.stats.StatsRepository
 import com.veritas.musicplayer.stats.formatListenTime
+import com.veritas.musicplayer.ui.components.ListFastScroller
+import com.veritas.musicplayer.ui.components.LocatePlayingButton
 import com.veritas.musicplayer.ui.components.SongInfoDialog
 import com.veritas.musicplayer.ui.components.SongListTile
 import com.veritas.musicplayer.ui.components.SortBottomSheet
+import com.veritas.musicplayer.ui.components.UndoController
+import com.veritas.musicplayer.ui.components.fastScrollerLetter
 import com.veritas.musicplayer.ui.components.formatDuration
-import com.veritas.musicplayer.ui.components.verticalScrollbar
 import com.veritas.musicplayer.ui.playlists.PlaylistNameDialog
 import com.veritas.musicplayer.ui.playlists.songsLabel
 import com.veritas.musicplayer.ui.stats.Figure
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 private val PAGE_SORT_FIELDS = listOf(
@@ -90,6 +103,8 @@ fun PlaylistDetailScreen(
     onEditTags: (List<Long>) -> Unit,
     onAddToPlaylist: (List<Long>) -> Unit,
     onShowMessage: (String) -> Unit,
+    undoController: UndoController,
+    appScope: CoroutineScope,
     bottomContentPadding: Dp,
 ) {
     val scope = rememberCoroutineScope()
@@ -100,11 +115,25 @@ fun PlaylistDetailScreen(
         },
     )
     val loaded by vm.uiState.collectAsStateWithLifecycle()
+    val currentSongId by playbackActions.currentSongId.collectAsStateWithLifecycle(initialValue = null)
+    var searchActive by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+    val isFiltering = searchActive && searchQuery.isNotBlank()
+
     val sort = loaded?.sort ?: SortPreference(SortField.PLAYLIST_ORDER, ascending = true)
-    val reorderable = sort.field == SortField.PLAYLIST_ORDER && sort.ascending
+    val reorderable = sort.field == SortField.PLAYLIST_ORDER && sort.ascending && !isFiltering
     val d = loaded?.detail
-    val entries = remember(d, sort) { d?.let { PlaylistLogic.sortEntries(it.entries, sort) }.orEmpty() }
+    val allEntries = remember(d, sort) { d?.let { PlaylistLogic.sortEntries(it.entries, sort) }.orEmpty() }
+    val entries = remember(allEntries, searchQuery, searchActive) {
+        if (searchActive && searchQuery.isNotBlank()) PlaylistLogic.filterEntries(allEntries, searchQuery)
+        else allEntries
+    }
     val playlistTotals = loaded?.totals
+
+    LaunchedEffect(searchActive) {
+        if (searchActive) searchFocusRequester.requestFocus()
+    }
 
     // The playlist was deleted from elsewhere: leave once. Our own delete sets `leaving` first.
     var leaving by remember { mutableStateOf(false) }
@@ -120,7 +149,7 @@ fun PlaylistDetailScreen(
     var songInfoDetail by remember { mutableStateOf<SongDetail?>(null) }
 
     fun play(tappedItemId: Long?, shuffle: Boolean) {
-        val plan = PlaylistLogic.playbackPlan(entries, tappedItemId)
+        val plan = PlaylistLogic.playbackPlan(allEntries, tappedItemId)
         if (plan == null) {
             onShowMessage(if (tappedItemId != null) "File missing" else "No playable songs")
             return
@@ -132,22 +161,60 @@ fun PlaylistDetailScreen(
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text(d?.name ?: "Playlist", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            title = {
+                if (searchActive) {
+                    TextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search playlist") },
+                        singleLine = true,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchFocusRequester),
+                    )
+                } else {
+                    Text(d?.name ?: "Playlist", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            },
             navigationIcon = {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                IconButton(onClick = {
+                    if (searchActive) {
+                        searchActive = false
+                        searchQuery = ""
+                    } else {
+                        onBack()
+                    }
+                }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
             },
             actions = {
-                IconButton(onClick = { showSort = true }) { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort") }
-                Box {
-                    IconButton(onClick = { showMenu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Playlist actions") }
-                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        DropdownMenuItem(text = { Text("Rename") }, onClick = { showMenu = false; showRename = true })
-                        DropdownMenuItem(
-                            text = { Text(if ((d?.duplicateCount ?: 0) > 0) "Remove duplicates (${d?.duplicateCount})" else "Remove duplicates") },
-                            enabled = (d?.duplicateCount ?: 0) > 0,
-                            onClick = { showMenu = false; showDedupe = true },
-                        )
-                        DropdownMenuItem(text = { Text("Delete playlist") }, onClick = { showMenu = false; showDelete = true })
+                if (searchActive) {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        }
+                    }
+                } else {
+                    IconButton(onClick = { searchActive = true }) {
+                        Icon(Icons.Default.Search, contentDescription = "Search playlist")
+                    }
+                    IconButton(onClick = { showSort = true }) { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort") }
+                    Box {
+                        IconButton(onClick = { showMenu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Playlist actions") }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(text = { Text("Rename") }, onClick = { showMenu = false; showRename = true })
+                            DropdownMenuItem(
+                                text = { Text(if ((d?.duplicateCount ?: 0) > 0) "Remove duplicates (${d?.duplicateCount})" else "Remove duplicates") },
+                                enabled = (d?.duplicateCount ?: 0) > 0,
+                                onClick = { showMenu = false; showDedupe = true },
+                            )
+                            DropdownMenuItem(text = { Text("Delete playlist") }, onClick = { showMenu = false; showDelete = true })
+                        }
                     }
                 }
             },
@@ -158,76 +225,125 @@ fun PlaylistDetailScreen(
         val totalDurationMs = remember(d) {
             d.entries.filter { !it.isMissing }.sumOf { it.song.durationMs.coerceAtLeast(0L) }
         }
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp),
-            modifier = Modifier.fillMaxSize().verticalScrollbar(listState, bottomPadding = bottomContentPadding + 16.dp),
-        ) {
-            item(key = "header") {
-                DetailHeader(
-                    artPath = d.entries.filter { !it.isMissing }.minByOrNull { it.position }?.song?.path,
-                    title = d.name,
-                    subtitle = buildString {
-                        append(songsLabel(d.playableCount))
-                        if (d.playableCount > 0) append(" · ").append(formatDuration(totalDurationMs))
-                        if (d.missingCount > 0) append(" · ${d.missingCount} missing")
-                    },
-                    coverCache = coverCache,
-                    onPlay = { play(null, shuffle = false) },
-                    onShuffle = { play(null, shuffle = true) },
-                    playEnabled = d.playableCount > 0,
-                )
-                playlistTotals?.let { totals ->
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    ) {
-                        Figure("Total listen time", formatListenTime(totals.listenedMs))
-                        Figure("Plays", totals.plays.toString())
+        val currentIdxInList = remember(entries, currentSongId) {
+            if (currentSongId == null) -1
+            else entries.indexOfFirst { it.song.id == currentSongId }
+        }
+        val headerOffset = if (isFiltering) 0 else 1
+        val isNameSort = sort.field == SortField.TITLE || sort.field == SortField.ARTIST || sort.field == SortField.ALBUM
+        val bubbleForIndex: ((Int) -> String?)? = if (isNameSort) {
+            { idx ->
+                val entryIdx = idx - headerOffset
+                entries.getOrNull(entryIdx)?.let { entry ->
+                    when (sort.field) {
+                        SortField.ARTIST -> fastScrollerLetter(entry.song.artistDisplay)
+                        SortField.ALBUM -> fastScrollerLetter(entry.song.albumTitle)
+                        else -> fastScrollerLetter(entry.song.title)
                     }
                 }
             }
-            if (entries.isEmpty()) {
-                item(key = "empty") {
-                    Text(
-                        "This playlist is empty. Add songs from the Library.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
+        } else {
+            null
+        }
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (!isFiltering) {
+                    item(key = "header") {
+                        DetailHeader(
+                            artPath = d.entries.filter { !it.isMissing }.minByOrNull { it.position }?.song?.path,
+                            title = d.name,
+                            subtitle = buildString {
+                                append(songsLabel(d.playableCount))
+                                if (d.playableCount > 0) append(" · ").append(formatDuration(totalDurationMs))
+                                if (d.missingCount > 0) append(" · ${d.missingCount} missing")
+                            },
+                            coverCache = coverCache,
+                            onPlay = { play(null, shuffle = false) },
+                            onShuffle = { play(null, shuffle = true) },
+                            playEnabled = d.playableCount > 0,
+                        )
+                        playlistTotals?.let { totals ->
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                            ) {
+                                Figure("Total listen time", formatListenTime(totals.listenedMs))
+                                Figure("Plays", totals.plays.toString())
+                            }
+                        }
+                    }
+                }
+                if (entries.isEmpty()) {
+                    item(key = "empty") {
+                        Text(
+                            if (isFiltering) "No matching songs" else "This playlist is empty. Add songs from the Library.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                }
+                itemsIndexed(entries, key = { _, e -> e.itemId }) { index, e ->
+                    PlaylistEntryItem(
+                        entry = e,
+                        isPlaying = currentSongId == e.song.id,
+                        canMoveUp = reorderable && index > 0,
+                        canMoveDown = reorderable && index < entries.lastIndex,
+                        showMove = reorderable,
+                        coverCache = coverCache,
+                        onClick = { play(e.itemId, shuffle = false) },
+                        onMoveUp = { scope.launch { playlistRepository.move(playlistId, e.itemId, index - 1) } },
+                        onMoveDown = { scope.launch { playlistRepository.move(playlistId, e.itemId, index + 1) } },
+                        onRemove = {
+                            appScope.launch {
+                                val snapshot = playlistRepository.snapshotItems(playlistId)
+                                playlistRepository.remove(playlistId, listOf(e.itemId))
+                                undoController.showSnapshotBatchedUndo(
+                                    batchKey = "playlist_remove_$playlistId",
+                                    firstMessage = "Removed \"${e.song.title}\"",
+                                    batchedMessage = { count -> "Removed $count songs" },
+                                    onUndoFirstSnapshot = {
+                                        playlistRepository.restoreItems(playlistId, snapshot)
+                                    },
+                                )
+                            }
+                        },
+                        onGoToAlbum = e.song.albumId?.let { aid -> { onOpenAlbum(aid) } },
+                        onGoToArtist = onOpenArtistByName,
+                        onShowInfo = { scope.launch { songInfoDetail = libraryRepository.song(e.song.id) } },
+                        onEditTags = { onEditTags(listOf(e.song.id)) },
+                        onAddToPlaylist = { onAddToPlaylist(listOf(e.song.id)) },
+                        onPlayNext = {
+                            scope.launch {
+                                playbackActions.enqueue(listOf(e.song.id), QueuePosition.NEXT)
+                                onShowMessage("Playing next")
+                            }
+                        },
+                        onAddToQueue = {
+                            scope.launch {
+                                playbackActions.enqueue(listOf(e.song.id), QueuePosition.END)
+                                onShowMessage("Added to queue")
+                            }
+                        },
                     )
                 }
             }
-            itemsIndexed(entries, key = { _, e -> e.itemId }) { index, e ->
-                PlaylistEntryItem(
-                    entry = e,
-                    canMoveUp = reorderable && index > 0,
-                    canMoveDown = reorderable && index < entries.lastIndex,
-                    showMove = reorderable,
-                    coverCache = coverCache,
-                    onClick = { play(e.itemId, shuffle = false) },
-                    onMoveUp = { scope.launch { playlistRepository.move(playlistId, e.itemId, index - 1) } },
-                    onMoveDown = { scope.launch { playlistRepository.move(playlistId, e.itemId, index + 1) } },
-                    onRemove = { scope.launch { playlistRepository.remove(playlistId, listOf(e.itemId)) } },
-                    onGoToAlbum = e.song.albumId?.let { aid -> { onOpenAlbum(aid) } },
-                    onGoToArtist = onOpenArtistByName,
-                    onShowInfo = { scope.launch { songInfoDetail = libraryRepository.song(e.song.id) } },
-                    onEditTags = { onEditTags(listOf(e.song.id)) },
-                    onAddToPlaylist = { onAddToPlaylist(listOf(e.song.id)) },
-                    onPlayNext = {
-                        scope.launch {
-                            playbackActions.enqueue(listOf(e.song.id), QueuePosition.NEXT)
-                            onShowMessage("Playing next")
-                        }
-                    },
-                    onAddToQueue = {
-                        scope.launch {
-                            playbackActions.enqueue(listOf(e.song.id), QueuePosition.END)
-                            onShowMessage("Added to queue")
-                        }
-                    },
-                )
-            }
+            ListFastScroller(
+                state = listState,
+                itemCount = entries.size + headerOffset,
+                bubbleTextForIndex = bubbleForIndex,
+                bottomPadding = bottomContentPadding + 16.dp,
+            )
+            LocatePlayingButton(
+                listState = listState,
+                targetIndex = if (currentIdxInList >= 0) currentIdxInList + headerOffset else -1,
+                bottomPadding = bottomContentPadding,
+            )
         }
     }
 
@@ -254,9 +370,19 @@ fun PlaylistDetailScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showDedupe = false
-                    scope.launch {
+                    appScope.launch {
+                        val snapshot = playlistRepository.snapshotItems(playlistId)
                         val n = playlistRepository.removeDuplicates(playlistId)
-                        onShowMessage("Removed $n duplicate ${if (n == 1) "entry" else "entries"}")
+                        if (n > 0) {
+                            undoController.showUndo(
+                                message = "Removed $n duplicate ${if (n == 1) "entry" else "entries"}",
+                                onUndo = {
+                                    playlistRepository.restoreItems(playlistId, snapshot)
+                                },
+                            )
+                        } else {
+                            onShowMessage("No duplicates found")
+                        }
                     }
                 }) { Text("Remove") }
             },
@@ -272,7 +398,19 @@ fun PlaylistDetailScreen(
                 TextButton(onClick = {
                     showDelete = false
                     leaving = true
-                    scope.launch { playlistRepository.delete(playlistId); onBack() }
+                    appScope.launch {
+                        val snapshot = playlistRepository.snapshotPlaylist(playlistId)
+                        playlistRepository.delete(playlistId)
+                        onBack()
+                        if (snapshot != null) {
+                            undoController.showUndo(
+                                message = "Deleted \"${snapshot.playlist.name}\"",
+                                onUndo = {
+                                    playlistRepository.restorePlaylist(snapshot)
+                                },
+                            )
+                        }
+                    }
                 }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { showDelete = false }) { Text("Cancel") } },
@@ -285,6 +423,7 @@ fun PlaylistDetailScreen(
 @Composable
 private fun PlaylistEntryItem(
     entry: PlaylistEntryRow,
+    isPlaying: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     showMove: Boolean,
@@ -304,14 +443,15 @@ private fun PlaylistEntryItem(
     val currentOnRemove by rememberUpdatedState(onRemove)
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { v ->
-            if (v != SwipeToDismissBoxValue.Settled) { currentOnRemove(); true } else false
+            if (v == SwipeToDismissBoxValue.EndToStart) { currentOnRemove(); true } else false
         },
     )
     SwipeToDismissBox(
         state = dismissState,
+        enableDismissFromStartToEnd = false,
         backgroundContent = {
             // Only draw while a swipe is in progress, and match SongListTile's outer padding
-            if (dismissState.dismissDirection != SwipeToDismissBoxValue.Settled) {
+            if (dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -327,6 +467,7 @@ private fun PlaylistEntryItem(
             coverCache = coverCache,
             selected = false,
             selectionOrder = null,
+            isPlaying = isPlaying,
             missing = entry.isMissing,
             onClick = onClick,
             onLongClick = {},

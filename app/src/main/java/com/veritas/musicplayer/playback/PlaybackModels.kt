@@ -54,6 +54,20 @@ sealed interface PlaybackEvent {
     data class TrackPlaybackError(val title: String) : PlaybackEvent
 }
 
+interface QueueRemovalSnapshot {
+    val entryId: String
+    val songId: Long
+    val title: String
+    val index: Int
+}
+
+interface QueueClearSnapshot {
+    val count: Int
+    val currentIndex: Int
+    val positionMs: Long
+    val playingFromLabel: String
+}
+
 interface PlaybackActions {
     val state: StateFlow<PlaybackUiState>
     val events: SharedFlow<PlaybackEvent>
@@ -74,7 +88,17 @@ interface PlaybackActions {
     suspend fun enqueue(songIds: List<Long>, at: QueuePosition)
     suspend fun moveQueueItem(fromIndex: Int, toIndex: Int)
     suspend fun removeQueueItem(index: Int)
+    suspend fun removeQueueItemWithSnapshot(index: Int): QueueRemovalSnapshot? {
+        removeQueueItem(index)
+        return null
+    }
+    suspend fun restoreRemovedQueueItem(snapshot: QueueRemovalSnapshot) {}
     suspend fun clearQueue()
+    suspend fun clearQueueWithSnapshot(): QueueClearSnapshot? {
+        clearQueue()
+        return null
+    }
+    suspend fun restoreClearedQueue(snapshot: QueueClearSnapshot) {}
     fun togglePlayPause()
     fun seekTo(positionMs: Long)
     fun seekToQueueIndex(index: Int)

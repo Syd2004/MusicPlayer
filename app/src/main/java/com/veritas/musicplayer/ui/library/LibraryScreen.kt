@@ -14,12 +14,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -27,23 +30,19 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import com.veritas.musicplayer.ui.components.verticalScrollbar
+import com.veritas.musicplayer.ui.components.GridFastScroller
+import com.veritas.musicplayer.ui.components.ListFastScroller
+import com.veritas.musicplayer.ui.components.LocatePlayingButton
+import com.veritas.musicplayer.ui.components.fastScrollerLetter
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.QueuePlayNext
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -51,13 +50,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SecondaryScrollableTabRow
+import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +93,8 @@ import com.veritas.musicplayer.settings.SortPreference
 import com.veritas.musicplayer.settings.SortTab
 import com.veritas.musicplayer.ui.components.CollageCoverThumbnail
 import com.veritas.musicplayer.ui.components.MediaGridCard
+import com.veritas.musicplayer.ui.components.SelectionBottomBar
+import com.veritas.musicplayer.ui.components.SelectionTopBar
 import com.veritas.musicplayer.ui.components.SongCoverThumbnail
 import com.veritas.musicplayer.ui.components.SongInfoDialog
 import com.veritas.musicplayer.ui.components.SongListTile
@@ -140,6 +143,7 @@ fun LibraryScreen(
     bottomContentPadding: androidx.compose.ui.unit.Dp,
     onEditTags: (List<Long>) -> Unit,
     onAddToPlaylist: (List<Long>) -> Unit,
+    onSelectionActiveChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -159,6 +163,8 @@ fun LibraryScreen(
     var songInfoDetail by remember { mutableStateOf<SongDetail?>(null) }
 
     val selectionActive = selectedItems.isNotEmpty()
+    LaunchedEffect(selectionActive) { onSelectionActiveChange(selectionActive) }
+    DisposableEffect(Unit) { onDispose { onSelectionActiveChange(false) } }
 
     BackHandler(enabled = selectionActive) {
         viewModel.clearSelection()
@@ -176,96 +182,33 @@ fun LibraryScreen(
     val artists by viewModel.artists.collectAsStateWithLifecycle()
     val genres by viewModel.genres.collectAsStateWithLifecycle()
     val folderContents by viewModel.folderContents.collectAsStateWithLifecycle()
+    val currentSongId by playbackActions.currentSongId.collectAsStateWithLifecycle(initialValue = null)
 
     BackHandler(enabled = !selectionActive && currentTab == LibraryTab.FOLDERS && currentFolderPath.isNotEmpty()) {
         viewModel.navigateUpFolder()
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (selectionActive) {
-            val currentTabSelectionItems = when (currentTab) {
-                LibraryTab.SONGS -> songs?.map { SelectionItem(SelectionType.SONG, it.id) }.orEmpty()
-                LibraryTab.ALBUMS -> albums?.map { SelectionItem(SelectionType.ALBUM, it.id) }.orEmpty()
-                LibraryTab.ARTISTS -> artists?.map { SelectionItem(SelectionType.ARTIST, it.id) }.orEmpty()
-                LibraryTab.GENRES -> genres?.map { SelectionItem(SelectionType.GENRE, it.id) }.orEmpty()
-                LibraryTab.FOLDERS -> folderContents?.songs?.map { SelectionItem(SelectionType.SONG, it.id) }.orEmpty()
-            }
-            val allTabSelected = currentTabSelectionItems.isNotEmpty() &&
-                currentTabSelectionItems.all { it in selectedItems }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (selectionActive) {
+                val currentTabSelectionItems = when (currentTab) {
+                    LibraryTab.SONGS -> songs?.map { SelectionItem(SelectionType.SONG, it.id) }.orEmpty()
+                    LibraryTab.ALBUMS -> albums?.map { SelectionItem(SelectionType.ALBUM, it.id) }.orEmpty()
+                    LibraryTab.ARTISTS -> artists?.map { SelectionItem(SelectionType.ARTIST, it.id) }.orEmpty()
+                    LibraryTab.GENRES -> genres?.map { SelectionItem(SelectionType.GENRE, it.id) }.orEmpty()
+                    LibraryTab.FOLDERS -> folderContents?.songs?.map { SelectionItem(SelectionType.SONG, it.id) }.orEmpty()
+                }
+                val allTabSelected = currentTabSelectionItems.isNotEmpty() &&
+                    currentTabSelectionItems.all { it in selectedItems }
 
-            TopAppBar(
-                title = { Text("${selectedItems.size} selected", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    IconButton(onClick = { viewModel.clearSelection() }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear selection")
-                    }
-                },
-                actions = {
-                    if (currentTabSelectionItems.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.selectAll(currentTabSelectionItems) }) {
-                            Icon(
-                                imageVector = Icons.Default.SelectAll,
-                                contentDescription = if (allTabSelected) "Deselect all" else "Select all",
-                            )
-                        }
-                    }
-                    IconButton(onClick = {
-                        val items = selectedItems.toList()
-                        viewModel.clearSelection()
-                        scope.launch {
-                            val ids = resolveSelectedSongIds(items, libraryRepository)
-                            if (ids.isNotEmpty()) {
-                                playbackActions.play(ids, startIndex = 0, shuffle = false, sourceLabel = "Selection")
-                            }
-                        }
-                    }) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = "Play")
-                    }
-                    IconButton(onClick = {
-                        val items = selectedItems.toList()
-                        viewModel.clearSelection()
-                        scope.launch {
-                            val ids = resolveSelectedSongIds(items, libraryRepository)
-                            if (ids.isNotEmpty()) {
-                                playbackActions.enqueue(ids, QueuePosition.NEXT)
-                                onShowMessage("Playing next (${ids.size})")
-                            }
-                        }
-                    }) {
-                        Icon(Icons.Default.QueuePlayNext, contentDescription = "Play next")
-                    }
-                    IconButton(onClick = {
-                        val items = selectedItems.toList()
-                        viewModel.clearSelection()
-                        scope.launch {
-                            val ids = resolveSelectedSongIds(items, libraryRepository)
-                            if (ids.isNotEmpty()) {
-                                playbackActions.enqueue(ids, QueuePosition.END)
-                                onShowMessage("Added ${ids.size} to queue")
-                            }
-                        }
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Add to queue")
-                    }
-                    IconButton(onClick = {
-                        val items = selectedItems.toList()
-                        viewModel.clearSelection()
-                        scope.launch {
-                            val ids = resolveSelectedSongIds(items, libraryRepository)
-                            if (ids.isNotEmpty()) onAddToPlaylist(ids)
-                        }
-                    }) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Add to playlist") }
-                    if (selectedItems.all { it.type == SelectionType.SONG }) {
-                        IconButton(onClick = {
-                            onEditTags(selectedItems.map { it.id })
-                            viewModel.clearSelection()
-                        }) {
-                            Icon(Icons.Default.Edit, contentDescription = "Edit tags")
-                        }
-                    }
-                },
-            )
-        } else {
+                SelectionTopBar(
+                    count = selectedItems.size,
+                    allSelected = allTabSelected,
+                    showSelectAll = currentTabSelectionItems.isNotEmpty(),
+                    onClear = { viewModel.clearSelection() },
+                    onSelectAll = { viewModel.selectAll(currentTabSelectionItems) },
+                )
+            } else {
             TopAppBar(
                 title = { Text("Library") },
                 actions = {
@@ -353,15 +296,21 @@ fun LibraryScreen(
             return@Column
         }
 
-        SecondaryScrollableTabRow(
+        SecondaryTabRow(
             selectedTabIndex = pagerState.currentPage,
-            edgePadding = 12.dp,
         ) {
             LibraryTab.entries.forEachIndexed { index, tab ->
                 Tab(
                     selected = pagerState.currentPage == index,
                     onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                    text = { Text(tab.title) },
+                    text = {
+                        Text(
+                            text = tab.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
                 )
             }
         }
@@ -374,6 +323,8 @@ fun LibraryScreen(
             when (LibraryTab.entries[page]) {
                 LibraryTab.SONGS -> SongsTabContent(
                     songs = songs,
+                    currentSongId = currentSongId,
+                    sortField = (settings.tabSorts[SortTab.SONGS] ?: SortPreference.defaultFor(SortTab.SONGS)).field,
                     viewMode = settings.libraryViewMode,
                     columns = settings.gridColumnCount,
                     coverCache = coverCache,
@@ -424,6 +375,7 @@ fun LibraryScreen(
 
                 LibraryTab.ALBUMS -> AlbumsTabContent(
                     albums = albums,
+                    sortField = (settings.tabSorts[SortTab.ALBUMS] ?: SortPreference.defaultFor(SortTab.ALBUMS)).field,
                     viewMode = settings.libraryViewMode,
                     columns = settings.gridColumnCount,
                     coverCache = coverCache,
@@ -444,6 +396,7 @@ fun LibraryScreen(
                 LibraryTab.ARTISTS -> EntitiesTabContent(
                     entities = artists,
                     prefix = "artist",
+                    sortField = (settings.tabSorts[SortTab.ARTISTS] ?: SortPreference.defaultFor(SortTab.ARTISTS)).field,
                     viewMode = settings.libraryViewMode,
                     columns = settings.gridColumnCount,
                     coverCache = coverCache,
@@ -464,6 +417,7 @@ fun LibraryScreen(
                 LibraryTab.GENRES -> EntitiesTabContent(
                     entities = genres,
                     prefix = "genre",
+                    sortField = (settings.tabSorts[SortTab.GENRES] ?: SortPreference.defaultFor(SortTab.GENRES)).field,
                     viewMode = settings.libraryViewMode,
                     columns = settings.gridColumnCount,
                     coverCache = coverCache,
@@ -483,6 +437,8 @@ fun LibraryScreen(
 
                 LibraryTab.FOLDERS -> FoldersTabContent(
                     contents = folderContents,
+                    currentSongId = currentSongId,
+                    sortField = (settings.tabSorts[SortTab.FOLDERS] ?: SortPreference.defaultFor(SortTab.FOLDERS)).field,
                     viewMode = settings.libraryViewMode,
                     columns = settings.gridColumnCount,
                     coverCache = coverCache,
@@ -534,6 +490,70 @@ fun LibraryScreen(
                 )
             }
         }
+        }
+
+        if (selectionActive) {
+            val allSongsSelected = selectedItems.all { it.type == SelectionType.SONG }
+            val singleSongId = selectedItems.singleOrNull()?.takeIf { it.type == SelectionType.SONG }?.id
+            SelectionBottomBar(
+                canEditTags = allSongsSelected,
+                canShowInfo = singleSongId != null,
+                onPlayNext = {
+                    val items = selectedItems.toList()
+                    viewModel.clearSelection()
+                    scope.launch {
+                        val ids = resolveSelectedSongIds(items, libraryRepository)
+                        if (ids.isNotEmpty()) {
+                            playbackActions.enqueue(ids, QueuePosition.NEXT)
+                            onShowMessage("Playing next (${ids.size})")
+                        }
+                    }
+                },
+                onAddToQueue = {
+                    val items = selectedItems.toList()
+                    viewModel.clearSelection()
+                    scope.launch {
+                        val ids = resolveSelectedSongIds(items, libraryRepository)
+                        if (ids.isNotEmpty()) {
+                            playbackActions.enqueue(ids, QueuePosition.END)
+                            onShowMessage("Added ${ids.size} to queue")
+                        }
+                    }
+                },
+                onAddToPlaylist = {
+                    val items = selectedItems.toList()
+                    viewModel.clearSelection()
+                    scope.launch {
+                        val ids = resolveSelectedSongIds(items, libraryRepository)
+                        if (ids.isNotEmpty()) onAddToPlaylist(ids)
+                    }
+                },
+                onPlay = {
+                    val items = selectedItems.toList()
+                    viewModel.clearSelection()
+                    scope.launch {
+                        val ids = resolveSelectedSongIds(items, libraryRepository)
+                        if (ids.isNotEmpty()) {
+                            playbackActions.play(ids, startIndex = 0, shuffle = false, sourceLabel = "Selection")
+                        }
+                    }
+                },
+                onEditTags = {
+                    val ids = selectedItems.map { it.id }
+                    viewModel.clearSelection()
+                    onEditTags(ids)
+                },
+                onShowInfo = {
+                    val id = singleSongId
+                    viewModel.clearSelection()
+                    if (id != null) scope.launch { songInfoDetail = libraryRepository.song(id) }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
     }
 
     val settingsForSheet = settingsOrNull
@@ -561,6 +581,8 @@ fun LibraryScreen(
 @Composable
 private fun SongsTabContent(
     songs: List<SongRow>?,
+    currentSongId: Long?,
+    sortField: SortField,
     viewMode: LibraryViewMode,
     columns: Int,
     coverCache: CoverCache,
@@ -585,63 +607,102 @@ private fun SongsTabContent(
         EmptyLibraryMessage("No songs found", Modifier.fillMaxSize())
         return
     }
+    val currentSongIdx = remember(songs, currentSongId) {
+        if (currentSongId == null) -1 else songs.indexOfFirst { it.id == currentSongId }
+    }
+    val bubbleForIndex: ((Int) -> String?)? = when (sortField) {
+        SortField.TITLE, SortField.NAME -> { idx -> songs.getOrNull(idx)?.let { fastScrollerLetter(it.title) } }
+        SortField.ARTIST -> { idx -> songs.getOrNull(idx)?.let { fastScrollerLetter(it.artistDisplay) } }
+        SortField.ALBUM -> { idx -> songs.getOrNull(idx)?.let { fastScrollerLetter(it.albumTitle) } }
+        else -> null
+    }
     if (viewMode == LibraryViewMode.GRID) {
         val gridState = rememberLazyGridState()
-        LazyVerticalGrid(
-            state = gridState,
-            columns = GridCells.Fixed(columns),
-            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding + 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxSize().verticalScrollbar(gridState, topPadding = 8.dp, bottomPadding = bottomPadding + 8.dp),
-        ) {
-            items(songs, key = { it.id }) { song ->
-                val order = selectionOrder(song.id)
-                MediaGridCard(
-                    title = song.title,
-                    subtitle = song.artistDisplay,
-                    selected = order != null,
-                    selectionOrder = order,
-                    onClick = { onSongClick(song) },
-                    onLongClick = { onSongLongClick(song) },
-                    cover = {
-                        SongCoverThumbnail(
-                            songId = song.id,
-                            path = song.path,
-                            fallbackLabel = song.title,
-                            coverCache = coverCache,
-                            modifier = Modifier.fillMaxSize(),
-                            cornerRadius = 10.dp,
-                        )
-                    },
-                )
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(columns),
+                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding + 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(songs, key = { it.id }) { song ->
+                    val order = selectionOrder(song.id)
+                    MediaGridCard(
+                        title = song.title,
+                        subtitle = song.artistDisplay,
+                        selected = order != null,
+                        selectionOrder = order,
+                        isPlaying = currentSongId == song.id,
+                        onClick = { onSongClick(song) },
+                        onLongClick = { onSongLongClick(song) },
+                        cover = {
+                            SongCoverThumbnail(
+                                songId = song.id,
+                                path = song.path,
+                                fallbackLabel = song.title,
+                                coverCache = coverCache,
+                                modifier = Modifier.fillMaxSize(),
+                                cornerRadius = 10.dp,
+                            )
+                        },
+                    )
+                }
             }
+            GridFastScroller(
+                state = gridState,
+                itemCount = songs.size,
+                bubbleTextForIndex = bubbleForIndex,
+                topPadding = 8.dp,
+                bottomPadding = bottomPadding + 8.dp,
+            )
+            LocatePlayingButton(
+                gridState = gridState,
+                targetIndex = currentSongIdx,
+                bottomPadding = bottomPadding,
+            )
         }
     } else {
         val listState = rememberLazyListState()
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 8.dp),
-            modifier = Modifier.fillMaxSize().verticalScrollbar(listState, topPadding = 4.dp, bottomPadding = bottomPadding + 8.dp),
-        ) {
-            items(songs, key = { it.id }) { song ->
-                val order = selectionOrder(song.id)
-                SongListTile(
-                    song = song,
-                    coverCache = coverCache,
-                    selected = order != null,
-                    selectionOrder = order,
-                    onClick = { onSongClick(song) },
-                    onLongClick = { onSongLongClick(song) },
-                    onGoToAlbum = song.albumId?.let { albumId -> { onGoToAlbum(albumId) } },
-                    onGoToArtist = if (selectionActive) null else onGoToArtist,
-                    onShowInfo = { onShowInfo(song) },
-                    onEditTags = { onEditTags(song) },
-                    onAddToPlaylist = { onAddToPlaylist(song) },
-                    onPlayNext = { onPlayNext(song) },
-                    onAddToQueue = { onAddToQueue(song) },
-                )
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 8.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(songs, key = { it.id }) { song ->
+                    val order = selectionOrder(song.id)
+                    SongListTile(
+                        song = song,
+                        coverCache = coverCache,
+                        selected = order != null,
+                        selectionOrder = order,
+                        isPlaying = currentSongId == song.id,
+                        onClick = { onSongClick(song) },
+                        onLongClick = { onSongLongClick(song) },
+                        onGoToAlbum = song.albumId?.let { albumId -> { onGoToAlbum(albumId) } },
+                        onGoToArtist = if (selectionActive) null else onGoToArtist,
+                        onShowInfo = { onShowInfo(song) },
+                        onEditTags = { onEditTags(song) },
+                        onAddToPlaylist = { onAddToPlaylist(song) },
+                        onPlayNext = { onPlayNext(song) },
+                        onAddToQueue = { onAddToQueue(song) },
+                    )
+                }
             }
+            ListFastScroller(
+                state = listState,
+                itemCount = songs.size,
+                bubbleTextForIndex = bubbleForIndex,
+                topPadding = 4.dp,
+                bottomPadding = bottomPadding + 8.dp,
+            )
+            LocatePlayingButton(
+                listState = listState,
+                targetIndex = currentSongIdx,
+                bottomPadding = bottomPadding,
+            )
         }
     }
 }
@@ -649,6 +710,7 @@ private fun SongsTabContent(
 @Composable
 private fun AlbumsTabContent(
     albums: List<AlbumRow>?,
+    sortField: SortField,
     viewMode: LibraryViewMode,
     columns: Int,
     coverCache: CoverCache,
@@ -665,69 +727,92 @@ private fun AlbumsTabContent(
         EmptyLibraryMessage("No albums found", Modifier.fillMaxSize())
         return
     }
+    val bubbleForIndex: ((Int) -> String?)? = when (sortField) {
+        SortField.TITLE, SortField.NAME -> { idx -> albums.getOrNull(idx)?.let { fastScrollerLetter(it.title) } }
+        SortField.ALBUM_ARTIST -> { idx -> albums.getOrNull(idx)?.let { fastScrollerLetter(it.albumArtist ?: it.title) } }
+        else -> null
+    }
     if (viewMode == LibraryViewMode.GRID) {
         val gridState = rememberLazyGridState()
-        LazyVerticalGrid(
-            state = gridState,
-            columns = GridCells.Fixed(columns),
-            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding + 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxSize().verticalScrollbar(gridState, topPadding = 8.dp, bottomPadding = bottomPadding + 8.dp),
-        ) {
-            items(albums, key = { it.id }) { album ->
-                val order = selectionOrder(album.id)
-                MediaGridCard(
-                    title = album.title,
-                    subtitle = songCountLabel(album.songCount),
-                    selected = order != null,
-                    selectionOrder = order,
-                    onClick = { onAlbumClick(album) },
-                    onLongClick = { onAlbumLongClick(album) },
-                    cover = {
-                        SongCoverThumbnail(
-                            songId = album.representativeSongId,
-                            path = album.representativeSongPath,
-                            fallbackLabel = album.title,
-                            coverCache = coverCache,
-                            modifier = Modifier.fillMaxSize(),
-                            cornerRadius = 10.dp,
-                        )
-                    },
-                )
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(columns),
+                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding + 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(albums, key = { it.id }) { album ->
+                    val order = selectionOrder(album.id)
+                    MediaGridCard(
+                        title = album.title,
+                        subtitle = songCountLabel(album.songCount),
+                        selected = order != null,
+                        selectionOrder = order,
+                        onClick = { onAlbumClick(album) },
+                        onLongClick = { onAlbumLongClick(album) },
+                        cover = {
+                            SongCoverThumbnail(
+                                songId = album.representativeSongId,
+                                path = album.representativeSongPath,
+                                fallbackLabel = album.title,
+                                coverCache = coverCache,
+                                modifier = Modifier.fillMaxSize(),
+                                cornerRadius = 10.dp,
+                            )
+                        },
+                    )
+                }
             }
+            GridFastScroller(
+                state = gridState,
+                itemCount = albums.size,
+                bubbleTextForIndex = bubbleForIndex,
+                topPadding = 8.dp,
+                bottomPadding = bottomPadding + 8.dp,
+            )
         }
     } else {
         val listState = rememberLazyListState()
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 8.dp),
-            modifier = Modifier.fillMaxSize().verticalScrollbar(listState, topPadding = 4.dp, bottomPadding = bottomPadding + 8.dp),
-        ) {
-            items(albums, key = { it.id }) { album ->
-                val order = selectionOrder(album.id)
-                EntityListRow(
-                    title = album.title,
-                    subtitle = buildString {
-                        album.albumArtist?.let { append(it).append(" · ") }
-                        append(songCountLabel(album.songCount))
-                    },
-                    selected = order != null,
-                    selectionOrder = order,
-                    onClick = { onAlbumClick(album) },
-                    onLongClick = { onAlbumLongClick(album) },
-                    cover = {
-                        SongCoverThumbnail(
-                            songId = album.representativeSongId,
-                            path = album.representativeSongPath,
-                            fallbackLabel = album.title,
-                            coverCache = coverCache,
-                            modifier = Modifier.size(48.dp),
-                            cornerRadius = 8.dp,
-                        )
-                    },
-                )
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 8.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(albums, key = { it.id }) { album ->
+                    val order = selectionOrder(album.id)
+                    EntityListRow(
+                        title = album.title,
+                        subtitle = buildString {
+                            album.albumArtist?.let { append(it).append(" · ") }
+                            append(songCountLabel(album.songCount))
+                        },
+                        selected = order != null,
+                        selectionOrder = order,
+                        onClick = { onAlbumClick(album) },
+                        onLongClick = { onAlbumLongClick(album) },
+                        cover = {
+                            SongCoverThumbnail(
+                                songId = album.representativeSongId,
+                                path = album.representativeSongPath,
+                                fallbackLabel = album.title,
+                                coverCache = coverCache,
+                                modifier = Modifier.size(48.dp),
+                                cornerRadius = 8.dp,
+                            )
+                        },
+                    )
+                }
             }
+            ListFastScroller(
+                state = listState,
+                itemCount = albums.size,
+                bubbleTextForIndex = bubbleForIndex,
+                topPadding = 4.dp,
+                bottomPadding = bottomPadding + 8.dp,
+            )
         }
     }
 }
@@ -736,6 +821,7 @@ private fun AlbumsTabContent(
 private fun EntitiesTabContent(
     entities: List<EntityRow>?,
     prefix: String,
+    sortField: SortField,
     viewMode: LibraryViewMode,
     columns: Int,
     coverCache: CoverCache,
@@ -752,66 +838,89 @@ private fun EntitiesTabContent(
         EmptyLibraryMessage("Nothing here yet", Modifier.fillMaxSize())
         return
     }
+    val bubbleForIndex: ((Int) -> String?)? = if (sortField == SortField.NAME || sortField == SortField.TITLE) {
+        { idx -> entities.getOrNull(idx)?.let { fastScrollerLetter(it.name) } }
+    } else {
+        null
+    }
     if (viewMode == LibraryViewMode.GRID) {
         val gridState = rememberLazyGridState()
-        LazyVerticalGrid(
-            state = gridState,
-            columns = GridCells.Fixed(columns),
-            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding + 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxSize().verticalScrollbar(gridState, topPadding = 8.dp, bottomPadding = bottomPadding + 8.dp),
-        ) {
-            items(entities, key = { it.id }) { entity ->
-                val order = selectionOrder(entity.id)
-                MediaGridCard(
-                    title = entity.name,
-                    subtitle = songCountLabel(entity.songCount),
-                    selected = order != null,
-                    selectionOrder = order,
-                    onClick = { onEntityClick(entity) },
-                    onLongClick = { onEntityLongClick(entity) },
-                    cover = {
-                        CollageCoverThumbnail(
-                            entityKey = "${prefix}_${entity.id}",
-                            sampleSongs = entity.sampleSongs,
-                            fallbackLabel = entity.name,
-                            coverCache = coverCache,
-                            modifier = Modifier.fillMaxSize(),
-                            cornerRadius = 10.dp,
-                        )
-                    },
-                )
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(columns),
+                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding + 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(entities, key = { it.id }) { entity ->
+                    val order = selectionOrder(entity.id)
+                    MediaGridCard(
+                        title = entity.name,
+                        subtitle = songCountLabel(entity.songCount),
+                        selected = order != null,
+                        selectionOrder = order,
+                        onClick = { onEntityClick(entity) },
+                        onLongClick = { onEntityLongClick(entity) },
+                        cover = {
+                            CollageCoverThumbnail(
+                                entityKey = "${prefix}_${entity.id}",
+                                sampleSongs = entity.sampleSongs,
+                                fallbackLabel = entity.name,
+                                coverCache = coverCache,
+                                modifier = Modifier.fillMaxSize(),
+                                cornerRadius = 10.dp,
+                            )
+                        },
+                    )
+                }
             }
+            GridFastScroller(
+                state = gridState,
+                itemCount = entities.size,
+                bubbleTextForIndex = bubbleForIndex,
+                topPadding = 8.dp,
+                bottomPadding = bottomPadding + 8.dp,
+            )
         }
     } else {
         val listState = rememberLazyListState()
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 8.dp),
-            modifier = Modifier.fillMaxSize().verticalScrollbar(listState, topPadding = 4.dp, bottomPadding = bottomPadding + 8.dp),
-        ) {
-            items(entities, key = { it.id }) { entity ->
-                val order = selectionOrder(entity.id)
-                EntityListRow(
-                    title = entity.name,
-                    subtitle = songCountLabel(entity.songCount),
-                    selected = order != null,
-                    selectionOrder = order,
-                    onClick = { onEntityClick(entity) },
-                    onLongClick = { onEntityLongClick(entity) },
-                    cover = {
-                        CollageCoverThumbnail(
-                            entityKey = "${prefix}_${entity.id}",
-                            sampleSongs = entity.sampleSongs,
-                            fallbackLabel = entity.name,
-                            coverCache = coverCache,
-                            modifier = Modifier.size(48.dp),
-                            cornerRadius = 8.dp,
-                        )
-                    },
-                )
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 8.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(entities, key = { it.id }) { entity ->
+                    val order = selectionOrder(entity.id)
+                    EntityListRow(
+                        title = entity.name,
+                        subtitle = songCountLabel(entity.songCount),
+                        selected = order != null,
+                        selectionOrder = order,
+                        onClick = { onEntityClick(entity) },
+                        onLongClick = { onEntityLongClick(entity) },
+                        cover = {
+                            CollageCoverThumbnail(
+                                entityKey = "${prefix}_${entity.id}",
+                                sampleSongs = entity.sampleSongs,
+                                fallbackLabel = entity.name,
+                                coverCache = coverCache,
+                                modifier = Modifier.size(48.dp),
+                                cornerRadius = 8.dp,
+                            )
+                        },
+                    )
+                }
             }
+            ListFastScroller(
+                state = listState,
+                itemCount = entities.size,
+                bubbleTextForIndex = bubbleForIndex,
+                topPadding = 4.dp,
+                bottomPadding = bottomPadding + 8.dp,
+            )
         }
     }
 }
@@ -819,6 +928,8 @@ private fun EntitiesTabContent(
 @Composable
 private fun FoldersTabContent(
     contents: com.veritas.musicplayer.library.FolderContents?,
+    currentSongId: Long?,
+    sortField: SortField,
     viewMode: LibraryViewMode,
     columns: Int,
     coverCache: CoverCache,
@@ -840,6 +951,23 @@ private fun FoldersTabContent(
     if (contents == null || (contents.subfolders.isEmpty() && contents.songs.isEmpty())) {
         EmptyLibraryMessage("No folders found", Modifier.fillMaxSize())
         return
+    }
+
+    val folderCount = contents.subfolders.size
+    val currentSongIdx = remember(contents.songs, currentSongId) {
+        if (currentSongId == null) -1 else contents.songs.indexOfFirst { it.id == currentSongId }
+    }
+    val isNameSort = sortField == SortField.NAME || sortField == SortField.TITLE
+    val folderBubble: ((Int) -> String?)? = if (isNameSort) {
+        { idx ->
+            if (idx < folderCount) {
+                fastScrollerLetter(contents.subfolders.getOrNull(idx)?.name)
+            } else {
+                fastScrollerLetter(contents.songs.getOrNull(idx - folderCount)?.title)
+            }
+        }
+    } else {
+        null
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -868,91 +996,115 @@ private fun FoldersTabContent(
 
         if (viewMode == LibraryViewMode.GRID && contents.songs.isEmpty()) {
             val gridState = rememberLazyGridState()
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Fixed(columns),
-                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding + 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxSize().verticalScrollbar(gridState, topPadding = 8.dp, bottomPadding = bottomPadding + 8.dp),
-            ) {
-                items(contents.subfolders, key = { it.path }) { folder ->
-                    MediaGridCard(
-                        title = folder.name,
-                        subtitle = songCountLabel(folder.songCount),
-                        selected = false,
-                        selectionOrder = null,
-                        onClick = { onFolderClick(folder) },
-                        onLongClick = {},
-                        cover = {
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxSize(),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Folder,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(44.dp),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(columns),
+                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding + 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(contents.subfolders, key = { it.path }) { folder ->
+                        MediaGridCard(
+                            title = folder.name,
+                            subtitle = songCountLabel(folder.songCount),
+                            selected = false,
+                            selectionOrder = null,
+                            onClick = { onFolderClick(folder) },
+                            onLongClick = {},
+                            cover = {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Folder,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(44.dp),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
+                GridFastScroller(
+                    state = gridState,
+                    itemCount = contents.subfolders.size,
+                    bubbleTextForIndex = folderBubble,
+                    topPadding = 8.dp,
+                    bottomPadding = bottomPadding + 8.dp,
+                )
             }
         } else {
             val listState = rememberLazyListState()
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 8.dp),
-                modifier = Modifier.fillMaxSize().verticalScrollbar(listState, topPadding = 4.dp, bottomPadding = bottomPadding + 8.dp),
-            ) {
-                items(contents.subfolders, key = { it.path }) { folder ->
-                    EntityListRow(
-                        title = folder.name,
-                        subtitle = songCountLabel(folder.songCount),
-                        selected = false,
-                        selectionOrder = null,
-                        onClick = { onFolderClick(folder) },
-                        onLongClick = {},
-                        cover = {
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Folder,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding + 8.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(contents.subfolders, key = { it.path }) { folder ->
+                        EntityListRow(
+                            title = folder.name,
+                            subtitle = songCountLabel(folder.songCount),
+                            selected = false,
+                            selectionOrder = null,
+                            onClick = { onFolderClick(folder) },
+                            onLongClick = {},
+                            cover = {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Folder,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
+                    items(contents.songs, key = { it.id }) { song ->
+                        val order = selectionOrder(song.id)
+                        SongListTile(
+                            song = song,
+                            coverCache = coverCache,
+                            selected = order != null,
+                            selectionOrder = order,
+                            isPlaying = currentSongId == song.id,
+                            onClick = { onSongClick(song) },
+                            onLongClick = { onSongLongClick(song) },
+                            onGoToAlbum = song.albumId?.let { albumId -> { onGoToAlbum(albumId) } },
+                            onGoToArtist = if (selectionActive) null else onGoToArtist,
+                            onShowInfo = { onShowInfo(song) },
+                            onEditTags = { onEditTags(song) },
+                            onAddToPlaylist = { onAddToPlaylist(song) },
+                            onPlayNext = { onPlayNext(song) },
+                            onAddToQueue = { onAddToQueue(song) },
+                        )
+                    }
                 }
-                items(contents.songs, key = { it.id }) { song ->
-                    val order = selectionOrder(song.id)
-                    SongListTile(
-                        song = song,
-                        coverCache = coverCache,
-                        selected = order != null,
-                        selectionOrder = order,
-                        onClick = { onSongClick(song) },
-                        onLongClick = { onSongLongClick(song) },
-                        onGoToAlbum = song.albumId?.let { albumId -> { onGoToAlbum(albumId) } },
-                        onGoToArtist = if (selectionActive) null else onGoToArtist,
-                        onShowInfo = { onShowInfo(song) },
-                        onEditTags = { onEditTags(song) },
-                        onAddToPlaylist = { onAddToPlaylist(song) },
-                        onPlayNext = { onPlayNext(song) },
-                        onAddToQueue = { onAddToQueue(song) },
-                    )
-                }
+                ListFastScroller(
+                    state = listState,
+                    itemCount = contents.subfolders.size + contents.songs.size,
+                    bubbleTextForIndex = folderBubble,
+                    topPadding = 4.dp,
+                    bottomPadding = bottomPadding + 8.dp,
+                )
+                LocatePlayingButton(
+                    listState = listState,
+                    targetIndex = if (currentSongIdx >= 0) folderCount + currentSongIdx else -1,
+                    bottomPadding = bottomPadding,
+                )
             }
         }
     }

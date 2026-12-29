@@ -72,6 +72,22 @@ object PlaylistLogic {
         return if (sort.ascending) rows.sortedWith(base) else rows.sortedWith(base.reversed())
     }
 
+    /**
+     * Filters playlist entries by title and artist using accent-insensitive matching from [EntityResolver].
+     */
+    fun filterEntries(entries: List<PlaylistEntryRow>, query: String): List<PlaylistEntryRow> {
+        val needle = EntityResolver.searchText(query)
+        if (needle.isEmpty()) return entries
+        return entries.filter { entry ->
+            val haystack = EntityResolver.searchText(
+                entry.song.title,
+                entry.song.artistDisplay,
+                *entry.song.artistNames.toTypedArray(),
+            )
+            haystack.contains(needle)
+        }
+    }
+
     fun sortPlaylists(rows: List<PlaylistRow>, sort: SortPreference): List<PlaylistRow> {
         val name: (PlaylistRow) -> String = { EntityResolver.sortKey(it.name) }
         val cmp: Comparator<PlaylistRow> = when (sort.field) {

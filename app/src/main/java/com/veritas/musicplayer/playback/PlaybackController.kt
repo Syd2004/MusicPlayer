@@ -293,10 +293,65 @@ class PlaybackController(
         schedulePersist(controller, persistQueue = true, immediate = true)
     }
 
+    private data class MediaQueueRemovalSnapshot(
+        override val entryId: String,
+        override val songId: Long,
+        override val title: String,
+        override val index: Int,
+        val mediaItem: MediaItem,
+        val wasCurrent: Boolean,
+        val positionMs: Long,
+    ) : QueueRemovalSnapshot
+
+    private data class MediaQueueClearSnapshot(
+        override val count: Int,
+        override val currentIndex: Int,
+        override val positionMs: Long,
+        override val playingFromLabel: String,
+        val items: List<MediaItem>,
+        val unshuffledEntryIds: List<String>,
+        val shuffleEnabled: Boolean,
+    ) : QueueClearSnapshot
+
     override suspend fun removeQueueItem(index: Int) {
         val controller = controllerDeferred.await()
         if (index !in 0 until controller.mediaItemCount) return
         controller.removeMediaItem(index)
+        syncStateFromController(controller)
+        schedulePersist(controller, persistQueue = true, immediate = true)
+    }
+
+    override suspend fun removeQueueItemWithSnapshot(index: Int): QueueRemovalSnapshot? {
+        val controller = controllerDeferred.await()
+        if (index !in 0 until controller.mediaItemCount) return null
+        val item = controller.getMediaItemAt(index)
+        val wasCurrent = index == controller.currentMediaItemIndex
+        val posMs = if (wasCurrent) controller.currentPosition.coerceAtLeast(0L) else 0L
+        val snapshot = MediaQueueRemovalSnapshot(
+            entryId = itemEntryId(item),
+            songId = itemSongId(item),
+            title = item.mediaMetadata.title?.toString().orEmpty().ifBlank { "Song" },
+            index = index,
+            mediaItem = item,
+            wasCurrent = wasCurrent,
+            positionMs = posMs,
+        )
+        controller.removeMediaItem(index)
+        syncStateFromController(controller)
+        schedulePersist(controller, persistQueue = true, immediate = true)
+        return snapshot
+    }
+
+    override suspend fun restoreRemovedQueueItem(snapshot: QueueRemovalSnapshot) {
+        val s = snapshot as? MediaQueueRemovalSnapshot ?: return
+        val controller = controllerDeferred.await()
+        val insertAt = s.index.coerceIn(0, controller.mediaItemCount)
+        if (controller.mediaItemCount == 0) {
+            controller.setMediaItems(listOf(s.mediaItem), 0, s.positionMs)
+            controller.prepare()
+        } else {
+            controller.addMediaItem(insertAt, s.mediaItem)
+        }
         syncStateFromController(controller)
         schedulePersist(controller, persistQueue = true, immediate = true)
     }
@@ -306,6 +361,43 @@ class PlaybackController(
         controller.stop()
         controller.clearMediaItems()
         playingFromLabel = "Queue"
+        unshuffledEntryIds = emptyList()
+        syncStateFromController(controller)
+        schedulePersist(controller, persistQueue = true, immediate = true)
+    }
+
+    override suspend fun clearQueueWithSnapshot(): QueueClearSnapshot? {
+        val controller = controllerDeferred.await()
+        val count = controller.mediaItemCount
+        if (count == 0) return null
+        val snapshot = MediaQueueClearSnapshot(
+            count = count,
+            currentIndex = controller.currentMediaItemIndex.coerceIn(0, count - 1),
+            positionMs = controller.currentPosition.coerceAtLeast(0L),
+            playingFromLabel = playingFromLabel,
+            items = List(count) { idx -> controller.getMediaItemAt(idx) },
+            unshuffledEntryIds = unshuffledEntryIds,
+            shuffleEnabled = shuffleEnabled,
+        )
+        controller.stop()
+        controller.clearMediaItems()
+        playingFromLabel = "Queue"
+        unshuffledEntryIds = emptyList()
+        syncStateFromController(controller)
+        schedulePersist(controller, persistQueue = true, immediate = true)
+        return snapshot
+    }
+
+    override suspend fun restoreClearedQueue(snapshot: QueueClearSnapshot) {
+        val s = snapshot as? MediaQueueClearSnapshot ?: return
+        if (s.items.isEmpty()) return
+        val controller = controllerDeferred.await()
+        playingFromLabel = s.playingFromLabel
+        shuffleEnabled = s.shuffleEnabled
+        unshuffledEntryIds = s.unshuffledEntryIds
+        val clampedIndex = QueueLogic.clampIndex(s.currentIndex, s.items.size)
+        controller.setMediaItems(s.items, clampedIndex, s.positionMs.coerceAtLeast(0L))
+        controller.prepare()
         syncStateFromController(controller)
         schedulePersist(controller, persistQueue = true, immediate = true)
     }

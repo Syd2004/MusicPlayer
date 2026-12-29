@@ -1,6 +1,8 @@
 package com.veritas.musicplayer.ui.search
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,16 +16,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import com.veritas.musicplayer.ui.components.verticalScrollbar
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
@@ -46,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.veritas.musicplayer.library.CoverCache
 import com.veritas.musicplayer.library.LibraryRepository
+import com.veritas.musicplayer.library.SearchResults
 import com.veritas.musicplayer.library.SongDetail
 import com.veritas.musicplayer.playback.PlaybackActions
 import com.veritas.musicplayer.playback.QueuePosition
@@ -53,7 +58,33 @@ import com.veritas.musicplayer.ui.components.CollageCoverThumbnail
 import com.veritas.musicplayer.ui.components.SongCoverThumbnail
 import com.veritas.musicplayer.ui.components.SongInfoDialog
 import com.veritas.musicplayer.ui.components.SongListTile
+import com.veritas.musicplayer.ui.components.verticalScrollbar
 import kotlinx.coroutines.launch
+
+enum class SearchFilter(val label: String) {
+    ALL("All"),
+    SONGS("Songs"),
+    ALBUMS("Albums"),
+    ARTISTS("Artists"),
+    GENRES("Genres"),
+}
+
+internal const val ALL_SECTION_LIMIT = 5
+
+internal fun SearchResults.isEmptyFor(filter: SearchFilter): Boolean = when (filter) {
+    SearchFilter.ALL -> isEmpty
+    SearchFilter.SONGS -> songs.isEmpty()
+    SearchFilter.ALBUMS -> albums.isEmpty()
+    SearchFilter.ARTISTS -> artists.isEmpty()
+    SearchFilter.GENRES -> genres.isEmpty()
+}
+
+internal fun <T> sectionItemsForFilter(items: List<T>, filter: SearchFilter): List<T> =
+    if (filter == SearchFilter.ALL && items.size > ALL_SECTION_LIMIT) {
+        items.take(ALL_SECTION_LIMIT)
+    } else {
+        items
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,15 +103,19 @@ fun SearchScreen(
 ) {
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
+    var selectedFilter by rememberSaveable { mutableStateOf(SearchFilter.ALL) }
     val focusRequester = remember { FocusRequester() }
     var songInfoDetail by remember { mutableStateOf<SongDetail?>(null) }
 
+    val currentSongId by playbackActions.currentSongId.collectAsStateWithLifecycle(initialValue = null)
     val rawResults by remember(query) { libraryRepository.search(query) }
         .collectAsStateWithLifecycle(initialValue = null)
     val results = rawResults?.takeIf { it.query == query }
 
     LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+        if (query.isEmpty()) {
+            focusRequester.requestFocus()
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -116,6 +151,22 @@ fun SearchScreen(
             },
         )
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SearchFilter.entries.forEach { filter ->
+                FilterChip(
+                    selected = selectedFilter == filter,
+                    onClick = { selectedFilter = filter },
+                    label = { Text(filter.label) },
+                )
+            }
+        }
+
         if (query.isBlank()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -126,29 +177,43 @@ fun SearchScreen(
             }
         } else if (results == null) {
             Box(modifier = Modifier.fillMaxSize())
-        } else if (results.isEmpty) {
+        } else if (results.isEmptyFor(selectedFilter)) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "No results",
+                    text = if (selectedFilter == SearchFilter.ALL) "No results" else "No matching ${selectedFilter.label.lowercase()}",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         } else {
             val listState = rememberLazyListState()
+            val showSongs = (selectedFilter == SearchFilter.ALL || selectedFilter == SearchFilter.SONGS) && results.songs.isNotEmpty()
+            val showAlbums = (selectedFilter == SearchFilter.ALL || selectedFilter == SearchFilter.ALBUMS) && results.albums.isNotEmpty()
+            val showArtists = (selectedFilter == SearchFilter.ALL || selectedFilter == SearchFilter.ARTISTS) && results.artists.isNotEmpty()
+            val showGenres = (selectedFilter == SearchFilter.ALL || selectedFilter == SearchFilter.GENRES) && results.genres.isNotEmpty()
+
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(bottom = 24.dp),
                 modifier = Modifier.fillMaxSize().verticalScrollbar(listState, bottomPadding = 24.dp),
             ) {
-                if (results.songs.isNotEmpty()) {
-                    item { SectionHeader("Songs (${results.songs.size})") }
-                    items(results.songs, key = { "song_${it.id}" }) { song ->
+                if (showSongs) {
+                    val displayedSongs = sectionItemsForFilter(results.songs, selectedFilter)
+                    val hasMore = selectedFilter == SearchFilter.ALL && results.songs.size > ALL_SECTION_LIMIT
+                    item(key = "header_songs") {
+                        SectionHeader(
+                            title = "Songs (${results.songs.size})",
+                            showAll = hasMore,
+                            onShowAll = { selectedFilter = SearchFilter.SONGS },
+                        )
+                    }
+                    items(displayedSongs, key = { "song_${it.id}" }) { song ->
                         SongListTile(
                             song = song,
                             coverCache = coverCache,
                             selected = false,
                             selectionOrder = null,
+                            isPlaying = currentSongId == song.id,
                             onClick = {
                                 val songIds = results.songs.map { it.id }
                                 val index = songIds.indexOf(song.id).coerceAtLeast(0)
@@ -183,9 +248,17 @@ fun SearchScreen(
                     }
                 }
 
-                if (results.albums.isNotEmpty()) {
-                    item { SectionHeader("Albums (${results.albums.size})") }
-                    items(results.albums, key = { "album_${it.id}" }) { album ->
+                if (showAlbums) {
+                    val displayedAlbums = sectionItemsForFilter(results.albums, selectedFilter)
+                    val hasMore = selectedFilter == SearchFilter.ALL && results.albums.size > ALL_SECTION_LIMIT
+                    item(key = "header_albums") {
+                        SectionHeader(
+                            title = "Albums (${results.albums.size})",
+                            showAll = hasMore,
+                            onShowAll = { selectedFilter = SearchFilter.ALBUMS },
+                        )
+                    }
+                    items(displayedAlbums, key = { "album_${it.id}" }) { album ->
                         SearchEntityRow(
                             title = album.title,
                             subtitle = buildString {
@@ -207,9 +280,17 @@ fun SearchScreen(
                     }
                 }
 
-                if (results.artists.isNotEmpty()) {
-                    item { SectionHeader("Artists (${results.artists.size})") }
-                    items(results.artists, key = { "artist_${it.id}" }) { artist ->
+                if (showArtists) {
+                    val displayedArtists = sectionItemsForFilter(results.artists, selectedFilter)
+                    val hasMore = selectedFilter == SearchFilter.ALL && results.artists.size > ALL_SECTION_LIMIT
+                    item(key = "header_artists") {
+                        SectionHeader(
+                            title = "Artists (${results.artists.size})",
+                            showAll = hasMore,
+                            onShowAll = { selectedFilter = SearchFilter.ARTISTS },
+                        )
+                    }
+                    items(displayedArtists, key = { "artist_${it.id}" }) { artist ->
                         SearchEntityRow(
                             title = artist.name,
                             subtitle = if (artist.songCount == 1) "1 song" else "${artist.songCount} songs",
@@ -228,9 +309,17 @@ fun SearchScreen(
                     }
                 }
 
-                if (results.genres.isNotEmpty()) {
-                    item { SectionHeader("Genres (${results.genres.size})") }
-                    items(results.genres, key = { "genre_${it.id}" }) { genre ->
+                if (showGenres) {
+                    val displayedGenres = sectionItemsForFilter(results.genres, selectedFilter)
+                    val hasMore = selectedFilter == SearchFilter.ALL && results.genres.size > ALL_SECTION_LIMIT
+                    item(key = "header_genres") {
+                        SectionHeader(
+                            title = "Genres (${results.genres.size})",
+                            showAll = hasMore,
+                            onShowAll = { selectedFilter = SearchFilter.GENRES },
+                        )
+                    }
+                    items(displayedGenres, key = { "genre_${it.id}" }) { genre ->
                         SearchEntityRow(
                             title = genre.name,
                             subtitle = if (genre.songCount == 1) "1 song" else "${genre.songCount} songs",
@@ -256,13 +345,29 @@ fun SearchScreen(
 }
 
 @Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-    )
+private fun SectionHeader(
+    title: String,
+    showAll: Boolean = false,
+    onShowAll: () -> Unit = {},
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        if (showAll) {
+            TextButton(onClick = onShowAll) {
+                Text("Show all")
+            }
+        }
+    }
 }
 
 @Composable

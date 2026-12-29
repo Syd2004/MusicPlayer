@@ -363,6 +363,9 @@ interface PlaylistDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertPlaylist(playlist: PlaylistEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlaylistReplace(playlist: PlaylistEntity): Long
+
     @Query("UPDATE playlist SET name = :name, updated_at = :updatedAt WHERE id = :id")
     suspend fun renamePlaylist(id: Long, name: String, updatedAt: Long)
 
@@ -372,8 +375,20 @@ interface PlaylistDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertItems(items: List<PlaylistItemEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertItemsReplace(items: List<PlaylistItemEntity>)
+
     @Query("DELETE FROM playlist_item WHERE id IN (:itemIds)")
     suspend fun deleteItems(itemIds: List<Long>)
+
+    @Query("DELETE FROM playlist_item WHERE playlist_id = :playlistId")
+    suspend fun deleteItemsForPlaylist(playlistId: Long)
+
+    @Query("SELECT * FROM playlist WHERE id = :id")
+    suspend fun getPlaylistById(id: Long): PlaylistEntity?
+
+    @Query("SELECT * FROM playlist_item WHERE playlist_id = :playlistId ORDER BY position ASC, id ASC")
+    suspend fun getItems(playlistId: Long): List<PlaylistItemEntity>
 
     @Query("""
     SELECT p.id, p.name, p.created_at, p.updated_at,

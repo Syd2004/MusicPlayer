@@ -30,6 +30,7 @@ data class ArtistDetailRoute(
     val rangeKind: String = RangeKind.AllTime.name,
     val epochDay: Long = 0L,
     val metric: String = Metric.ListenTime.name,
+    val fromStats: Boolean = false,
 )
 
 @Serializable
@@ -38,6 +39,7 @@ data class GenreDetailRoute(
     val rangeKind: String = RangeKind.AllTime.name,
     val epochDay: Long = 0L,
     val metric: String = Metric.ListenTime.name,
+    val fromStats: Boolean = false,
 )
 
 @Serializable

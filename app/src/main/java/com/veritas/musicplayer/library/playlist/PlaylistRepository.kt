@@ -39,6 +39,11 @@ data class PlaylistDetail(
     val duplicateCount: Int,
 )
 
+data class PlaylistSnapshot(
+    val playlist: PlaylistEntity,
+    val items: List<PlaylistItemEntity>,
+)
+
 class PlaylistRepository(
     private val database: MusicDatabase,
     private val nowMs: () -> Long = System::currentTimeMillis,
@@ -109,6 +114,30 @@ class PlaylistRepository(
     }
 
     suspend fun delete(id: Long) = dao.deletePlaylist(id)
+
+    suspend fun snapshotItems(playlistId: Long): List<PlaylistItemEntity> =
+        dao.getItems(playlistId)
+
+    suspend fun restoreItems(playlistId: Long, items: List<PlaylistItemEntity>) = database.withTransaction {
+        dao.deleteItemsForPlaylist(playlistId)
+        if (items.isNotEmpty()) {
+            dao.insertItemsReplace(items)
+        }
+        dao.touch(playlistId, nowMs())
+    }
+
+    suspend fun snapshotPlaylist(playlistId: Long): PlaylistSnapshot? = database.withTransaction {
+        val playlist = dao.getPlaylistById(playlistId) ?: return@withTransaction null
+        PlaylistSnapshot(playlist = playlist, items = dao.getItems(playlistId))
+    }
+
+    suspend fun restorePlaylist(snapshot: PlaylistSnapshot) = database.withTransaction {
+        dao.insertPlaylistReplace(snapshot.playlist)
+        dao.deleteItemsForPlaylist(snapshot.playlist.id)
+        if (snapshot.items.isNotEmpty()) {
+            dao.insertItemsReplace(snapshot.items)
+        }
+    }
 
     suspend fun add(playlistId: Long, songIds: List<Long>): AddResult = database.withTransaction {
         if (songIds.isEmpty()) return@withTransaction AddResult(0, 0)

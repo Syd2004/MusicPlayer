@@ -61,13 +61,13 @@ Navigation alone won't fix every screen. The artist and genre screens start with
 
 ## Phase 3: Undo and safe swiping
 
-- [ ] App-level `showUndo(message, onUndo)` using `showSnackbar(actionLabel = "Undo")`. Run the restore in an app-level scope, not the screen's.
-- [ ] Playlist remove and remove duplicates: snapshot the item rows first; undo rewrites them in one transaction.
-- [ ] Delete playlist: snapshot the playlist and its items; restore with the same IDs.
-- [ ] Queue remove: keep the `MediaItem` and index; reinsert on undo.
-- [ ] Clear queue: keep the items, index and position.
-- [ ] Allow swipe in one direction only, in both the queue and playlists.
-- [ ] Show the song title in the message; combine quick removals ("Removed 3 songs").
+- [x] App-level `showUndo(message, onUndo)` using `showSnackbar(actionLabel = "Undo")`. Run the restore in an app-level scope, not the screen's.
+- [x] Playlist remove and remove duplicates: snapshot the item rows first; undo rewrites them in one transaction.
+- [x] Delete playlist: snapshot the playlist and its items; restore with the same IDs.
+- [x] Queue remove: keep the `MediaItem` and index; reinsert on undo.
+- [x] Clear queue: keep the items, index and position.
+- [x] Allow swipe in one direction only, in both the queue and playlists.
+- [x] Show the song title in the message; combine quick removals ("Removed 3 songs").
 
 **Done when:** every removal above can be undone with the original order intact.
 
@@ -77,11 +77,11 @@ Navigation alone won't fix every screen. The artist and genre screens start with
 
 ## Phase 4: Finding things
 
-- [ ] **Playing indicator:** icon plus accent-colored title on `SongListTile` and `MediaGridCard`.
-- [ ] **Locate button:** on song lists (Library, Folders, artist, genre, album, playlist, queue). Show it only when the current song is in the list and off screen.
-- [ ] **Fast scroller:** one composable for lists and grids, with a large enough touch target. Letter bubble for name sorts; no bubble for other sorts at first.
-- [ ] **Search filters:** chips for All, Songs, Albums, Artists, Genres. All shows five per section with "Show all". Keep the chosen filter when you come back.
-- [ ] **Playlist search:** filter by title and artist, reusing the accent-insensitive matching in `EntityResolver`. Disable reordering while filtering.
+- [x] **Playing indicator:** icon plus accent-colored title on `SongListTile` and `MediaGridCard`.
+- [x] **Locate button:** on song lists (Library, Folders, artist, genre, album, playlist, queue). Show it only when the current song is in the list and off screen.
+- [x] **Fast scroller:** one composable for lists and grids, with a large enough touch target. Letter bubble for name sorts; no bubble for other sorts at first.
+- [x] **Search filters:** chips for All, Songs, Albums, Artists, Genres. All shows five per section with "Show all". Keep the chosen filter when you come back.
+- [x] **Playlist search:** filter by title and artist, reusing the accent-insensitive matching in `EntityResolver`. Disable reordering while filtering.
 
 **Done when:** you can reach any song in a long list in a few seconds.
 
@@ -89,10 +89,9 @@ Navigation alone won't fix every screen. The artist and genre screens start with
 
 ## Phase 5: Layout
 
-- [ ] **Selection:** top bar has close, count and select all. A bottom bar replaces the floating bar, with Play next, Queue, Playlist and More (Play, Edit tags; Info when one song is selected). Apply to Library and detail screens.
-- [ ] **Artist and genre:** collapsible "Top songs" with a chevron, then an "All songs (N)" header on both.
-- [ ] **Queue rows:** drag handle replaces the arrows; keep Move up/down in a menu for accessibility. Consider the `sh.calvin.reorderable` library.
-- [ ] **Library tabs:** make all five visible, including Folders.
+- [x] **Selection:** top bar has close, count and select all. A bottom bar replaces the floating bar, with Play next, Queue, Playlist and More (Play, Edit tags; Info when one song is selected). Apply to Library and detail screens.
+- [x] **Artist and genre:** collapsible "Top songs" with a chevron, then an "All songs (N)" header on both.
+- [x] **Queue rows:** drag handle replaces the arrows; keep Move up/down in a menu for accessibility. Consider the `sh.calvin.reorderable` library.
 
 **Done when:** selection actions fit without truncating the count, and nobody could mistake Top songs for the full list.
 
